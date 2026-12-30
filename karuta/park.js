@@ -5,11 +5,11 @@ const KarutaPark = (()=>{
  const prefix='karuta-biyori:animals-v1:';
  const oldPrefix='hyakunin-isshu-v2:';
  const pending=new Map();
- const html=text=>String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ const html=text=>String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
  const valid=n=>Number.isInteger(n)&&n>=1&&n<=100;
  const list=values=>Array.isArray(values)?[...new Set(values.filter(valid))]:[];
  function open(){
-  return {players:Object.entries(animals).map(([id,name])=>({id,name,legacy:[]})),num:-1};
+  return {players:Object.entries(animals).map(([id,name])=>({id,name,nickname:nickname({id})})),num:-1};
  }
  function key(p){
   return p&&Object.prototype.hasOwnProperty.call(animals,p.id)?prefix+p.id:null;
@@ -21,6 +21,26 @@ const KarutaPark = (()=>{
   try{return JSON.parse(value)}catch{return null}
  }
  function available(){return !pending.size&&raw(prefix)!==undefined}
+
+ // Labels are separate from progress. An edit must never rewrite a child's scores.
+ function cleanName(value){
+  return typeof value==='string'?value.normalize('NFC').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim():'';
+ }
+ function nickname(p){
+  const k=key(p);
+  const value=cleanName(k&&raw(k+':name'));
+  return value.length<=8?value:'';
+ }
+ function rename(p,value){
+  const k=key(p),name=cleanName(value);
+  if(!k||typeof value!=='string'||name.length>8||(!name&&value!==''))return false;
+  try{
+   if(name)localStorage.setItem(k+':name',name);
+   else localStorage.removeItem(k+':name');
+   p.nickname=name;
+   return true;
+  }catch{return false}
+ }
 
  function restore(p,data){
   const base=fresh();
@@ -113,7 +133,7 @@ const KarutaPark = (()=>{
    return true;
   }catch{return false}
  }
- return {html,open,read,write,available,sources,canImport,importFrom};
+ return {html,open,read,write,rename,available,sources,canImport,importFrom};
 })();
 
 // The original recordings are 24 kHz MPEG-2 Layer III at 48 kbps, with

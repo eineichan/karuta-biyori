@@ -45,7 +45,8 @@ const ctx = vm.createContext({
     createElement: widget, addEventListener: (k, f) => listeners[k] = f
   },
   window: {scrollTo: noop, scrollY: 0}, addEventListener: noop, Audio: widget,
-  localStorage: {getItem: () => null, setItem: noop},
+  localStorage: {store: {}, getItem(k) { return this.store[k] ?? null; },
+    setItem(k, value) { this.store[k] = String(value); }},
   performance: {now: () => ++ctx.t * 1000}, t: 0, innerHeight: 920, innerWidth: 980,
   setTimeout: noop, clearTimeout: noop, Garden: {set: noop, mood: noop, bounce: noop, portrait: noop},
   Orchard: {paint: noop}, record: (phase, n, sound) => sounds.push({phase, n, sound}),
@@ -67,9 +68,11 @@ function tap(act, expected = false, button = widget()) {
   const priorStarts = starts.length;
   const starting = act === 'start' && (phase === 'modes' || run("modal === 'menu'")) ||
     act === 'randomGo' && run("modal === 'random'");
-  const shouldStart = starting && run('st.sound');
+  const changingAnimal = act.startsWith('pet:') && act.slice(4) !== run('player()?.id');
   button.dataset.act = act;
   listeners.click({target: {closest: () => button}});
+  // The destination animal owns the sound setting for its first chime.
+  const shouldStart = (starting || changingAnimal) && run('st.sound');
   assert.deepEqual(starts.slice(priorStarts), shouldStart ? [true] : [],
     phase + ' / ' + act + ' / start chime');
   assert.deepEqual(sounds.slice(before), expected ? [{phase, n, sound: true}] : [],
@@ -98,9 +101,21 @@ function begin(mode) {
 
 assert.equal(run('g.phase'), 'animals');
 tap('pet:usagi');
-assert.equal(run('g.phase'), 'modes');
+assert.equal(run('g.phase'), 'look');
+assert.equal(buttons.length, 2); assert(buttons.every(b => !b.disabled));
+tap('pet:usagi'); // A delayed second tap cannot start the lesson again.
+take(true); tap('next'); take(true); tap('next');
+assert.equal(run('g.phase'), 'listen');
+tap('friend'); tap('pet:neko'); tap('sound');
+assert.equal(run('st.sound'), false);
+tap('friend'); tap('pet:usagi');
+assert.equal(run('st.sound'), true);
+tap('friend'); tap('pet:neko');
+assert.equal(run('st.sound'), false);
+assert.equal(starts.length, 3, 'Animal starts honor each individual sound setting');
+take(false); tap('sound'); tap('menu');
 tap('mode:quick'); tap('mode:random'); tap('mode:study');
-assert.equal(run('g.phase'), 'modes');
+assert.equal(run('modal'), 'menu');
 tap('start');
 assert.equal(run('g.phase'), 'teach');
 tap('start'); // A queued second click must not replay the chime.
@@ -151,6 +166,6 @@ begin('listen'); tap('read'); take(false);
 assert(run('g.byText && g.locked'));
 tap('sound'); assert.equal(run('st.sound'), true);
 tap('modes'); tap('mode:look'); tap('start'); take(true);
-assert.equal(starts.length, 3, 'Three audible starts and one muted start');
+assert.equal(starts.length, 6, 'Six audible starts and two muted starts');
 console.log('Passed ' + checks + ' click checks, ' + starts.length + ' start chimes and ' +
   sounds.length + ' single successful take sounds.');

@@ -15,6 +15,10 @@ const storage = {
   setItem(k, value) {
     if (denyWrite) throw new Error('out of space');
     database.set(k, value);
+  },
+  removeItem(k) {
+    if (denyWrite) throw new Error('storage unavailable');
+    database.delete(k);
   }
 };
 function create() {
@@ -58,6 +62,18 @@ for (const p of players) {
   assert(api.canImport(p));
 }
 assert.deepEqual(database, original);
+// Naming a slot never starts a round or prevents importing an earlier record.
+assert(api.rename(rabbit, '  あお  '));
+assert.equal(create().open().players[0].nickname,'あお');
+assert(api.canImport(rabbit));
+assert.equal(api.open().players[1].nickname,'');
+assert(!api.rename(rabbit,'123456789'));
+assert(!api.rename(rabbit,'　 '));
+assert(!api.rename({id:'invalid'},'test'));
+assert.equal(rabbit.nickname,'あお');
+assert(api.rename(rabbit,''));
+assert.deepEqual(database,original);
+assert.equal(api.html('"<&>'),'&quot;&lt;&amp;&gt;');
 assert.deepEqual(data(api.sources()), [
   {name:'しろ',key:person,count:1},
   {name:'あお',key:old+'utafuda:three',count:0},
@@ -78,6 +94,17 @@ assert(api.importFrom(cat, person));
 assert(!api.canImport(cat));
 assert(!api.importFrom(cat, guest));
 const copy = create().read(cat);
+const afterImport = new Map(database);
+assert(api.rename(cat,'みどり'));
+assert(api.rename(cat,'みずいろ'));
+assert.equal(create().open().players[1].nickname,'みずいろ');
+denyWrite=true;
+assert(!api.rename(cat,''));
+assert.equal(cat.nickname,'みずいろ');
+denyWrite=false;
+assert(api.rename(cat,''));
+assert.equal(create().open().players[1].nickname,'');
+assert.deepEqual(database,afterImport);
 assert.equal(copy.pet,cat.id);
 assert.equal(copy.sound,false);
 assert.equal(copy.speed,.8);

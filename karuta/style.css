@@ -219,6 +219,20 @@ body:not([data-screen="game"]) #steps{display:none}
 .portrait:before{content:"";position:absolute;inset:12% 11% 0;background:var(--tint);border-radius:50%}
 .portrait canvas{position:relative;z-index:1;width:85%;height:auto}
 .animal-name{align-self:center;font-size:clamp(17px,min(3.1vw,4.4svh),38px);letter-spacing:.08em;line-height:1.4}
+.animal-slot{display:flex;flex-direction:column;align-items:center;gap:clamp(15px,2.2svh,24px);min-width:0;container-type:inline-size}
+.animal-slot .animal{width:100%}
+.animal-slot .animal-name{max-width:94%;overflow-wrap:anywhere;font-size:clamp(14px,19cqw,36px);line-height:1.25}
+.animal-slot .animal-name.long-name{font-size:clamp(13px,11cqw,27px);letter-spacing:0;text-wrap:balance}
+.name-tag{display:inline-flex;justify-content:center;align-items:center;gap:.4em;min-height:44px;min-width:min(120px,100%);font-size:clamp(13px,14cqw,17px);border:1px solid #a98b59;background:#fff9e8;border-radius:9px;box-shadow:0 2px #b99a65;line-height:1.2}
+.name-tag i svg{height:1.18em;width:1.18em}
+.name-tag:active{transform:translateY(2px);box-shadow:none}
+.name-tag:hover{border-color:#674930}
+#nickname{margin:8px 0;font-size:20px}
+.name-error{color:var(--red)}
+.name-error:empty{display:none}
+.inner .name-error+.row{justify-content:center}
+.inner:has(#nickname),.inner:has(.name-error){text-align:center}
+.inner:has(#nickname) .detail{margin:12px 0 0}
 .animal[aria-current="true"]{outline:4px solid #e09426;outline-offset:3px}
 .animal:active,.study-main:active,.item:active{transform:translateY(3px)}
 @media(hover:hover){
@@ -285,6 +299,9 @@ dialog .mode-actions .start-button{font-size:21px;min-height:54px}
  .mode-actions .plain{font-size:14px}
 }
 @media(max-width:560px){
+ .name-tag{gap:3px;border-radius:7px;font-size:clamp(12px,3.6vw,16px)}
+ .animal-slot .animal-name.long-name{font-size:clamp(13px,14cqw,18px)}
+ .animal-slot .animal:has(.long-name) .portrait canvas{width:78%}
  .mode-top{grid-template-columns:1fr;gap:14px}
  .mode-top .item{flex-direction:row;gap:12px}
  .mode-top .item b{font-size:18px}
@@ -312,7 +329,7 @@ dialog .mode-actions .start-button{font-size:21px;min-height:54px}
 }
 @media(max-height:630px) and (orientation:landscape){
  [data-screen="animals"] #mat{padding-block:13px}
- [data-screen="animals"] .animals{width:min(100%,112svh)}
+ [data-screen="animals"] .animals{width:min(100%,87svh)}
  [data-screen="animals"] #actions{margin-top:15px}
  [data-screen="animals"] .start-tip{font-size:14px}
  [data-screen="modes"]{--hill:103px}

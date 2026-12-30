@@ -23,7 +23,7 @@ const oldStore={
 const writes=[];
 const ctx=vm.createContext({
  document:{body:get('body'),documentElement:get('html'),querySelector:get,querySelectorAll:()=>[],createElement:widget,addEventListener:(key,fn)=>listeners[key]=fn},
- window:{scrollTo:noop,scrollY:0},localStorage:{store:{...oldStore},getItem(k){return this.store[k]??null},setItem(k,v){writes.push(k);this.store[k]=String(v)}},addEventListener:noop,
+ window:{scrollTo:noop,scrollY:0},localStorage:{store:{...oldStore},getItem(k){return this.store[k]??null},setItem(k,v){writes.push(k);this.store[k]=String(v)},removeItem(k){writes.push(k);delete this.store[k]}},addEventListener:noop,
  performance:{now:()=>++ctx.t*1000},t:0,innerHeight:920,innerWidth:980,setTimeout:noop,clearTimeout:noop,
  console,Audio:widget,Garden:{set:noop,mood:noop,bounce:noop,portrait:noop},Orchard:{paint:noop},assert,
  press(act,button=widget()){button.dataset.act=act;listeners.click({target:{closest:()=>button}})}
@@ -39,7 +39,7 @@ for(const n of ids){
  const seconds=upper.length*.024/192;
  assert(seconds>=poems[n].bounds[1]-.0001 && seconds<poems[n].bounds[2]);
 }
-// On each visit the child first chooses an animal and then a mode.
+// Choosing a new animal is enough to make the first two cards playable.
 assert.equal(g.phase,'animals');assert.equal(user.num,-1);
 function pickAnimal(id) {
  if(g.phase==='modes') {
@@ -52,11 +52,16 @@ function pickAnimal(id) {
   press('friend');
   assert(dlg.open&&dlg.innerHTML.includes('data-act="pet:'+id+'"'));
  }
+ const saved=JSON.stringify(localStorage.store);
  press('pet:'+id);
  assert(!dlg.open);
- assert.equal(g.phase,'modes');assert.equal(player().id,id);assert.equal(st.pet,id);
- assert.equal(g.choice,'study');
- assert(modeControl('start'));
+ assert.equal(player().id,id);assert.equal(st.pet,id);
+ assert.equal(g.phase,'look');assert.equal(g.mode,'lesson');
+ assert(g.ready&&!g.locked);assert.equal(new Set(g.board).size,2);
+ assert.equal($('#modeButton').dataset.act,'menu');
+ assert(!modeControl('start'));
+ for(const n of g.board)assert(modeControl('take:'+n));
+ assert.equal(JSON.stringify(localStorage.store),saved,'Showing the first cards must not change scores');
 }
 function modeControl(action){
  return ['#field','#actions'].some(sel=>$(sel).innerHTML.includes('data-act="'+action+'"'));
@@ -79,8 +84,38 @@ function finishListen(cards) {
  assert.deepEqual(asked.sort(),cards.slice().sort());
  assert.equal(g.phase,'summary');
 }
+assert(modeControl('nickname:usagi'));
+press('nickname:usagi');assert.equal(modal,'nickname');
+$('#nickname').value='　';press('saveName:usagi');assert(dlg.open);
+$('#nickname').value='テスト';press('saveName:usagi');
+assert.equal(g.phase,'animals');assert(!dlg.open);assert.equal(user.num,-1);
+assert.equal(user.players[0].nickname,'テスト');
+assert.equal(user.players[1].nickname,'');
 pickAnimal('usagi');
 assert.equal(known().length,0);assert(st.sound);
+const opening=g.board.slice(), tapped=[];
+for(let i=0;i<2;i++){
+ assert.equal(g.phase,'look');tapped.push(g.n);
+ press('take:'+g.n);assert.equal(g.phase,'teach');
+ assert.equal(score(g.n).look,1);press('next');
+}
+assert.deepEqual(tapped.sort(),opening.sort());
+assert.equal(g.phase,'listen');
+const savedProgress=JSON.stringify(st);
+press('friend');press('nickname:usagi');$('#nickname').value='テスト2';press('saveName:usagi');
+assert.equal(player().nickname,'テスト2');
+press('nickname:usagi');press('askClear:usagi');assert.equal(modal,'clearName');
+assert.equal(player().nickname,'テスト2');
+press('clearName:usagi');press('close');
+assert.equal(player().nickname,'');assert.equal(g.phase,'listen');
+assert.equal(JSON.stringify(st),savedProgress);
+assert.deepEqual(st.study.cards.slice().sort(),opening);
+assert.equal(st.study.complete,false);
+press('menu');assert.equal(modal,'menu');assert(dlg.open);
+assert.equal(g.choice,'study');assert(dlg.innerHTML.includes('data-act="start"'));
+press('mode:quick');press('mode:study');assert.equal(g.phase,'listen');
+press('start');assert.equal(g.mode,'memory');assert(!dlg.open);
+press('modes');assert.equal(g.choice,'study');
 for(const mode of ['quick','random','look','position','listen','match','similar','study'])selectMode(mode);
 press('start');
 assert.equal(g.mode,'memory');
@@ -126,12 +161,12 @@ assert.equal(known().length,0);assert.deepEqual(st.picks,[]);
 press('sound');assert.equal(st.sound,false);
 pickAnimal('usagi');
 assert(st.sound);assert.equal(known().length,2);
-press('start');
 assert.deepEqual(g.board.slice().sort(),nextPair.sort(),'Resume the unfinished pair');
 pickAnimal('neko');assert.equal(st.sound,false);
 pickAnimal('kuma');assert(st.sound);assert.equal(known().length,0);
-console.log('Passed animal selection, guided repetition, blind retest, next pair and isolated progress.');
+console.log('Passed instant two-card starts, animal swaps, guided repetition, blind retest and isolated progress.');
 
+press('modes');
 selectMode('quick');press('start');
 assert.equal(g.mode,'lesson');assert.equal(g.phase,'look');
 press('modes');

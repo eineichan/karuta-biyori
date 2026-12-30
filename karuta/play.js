@@ -25,6 +25,7 @@ addEventListener('pageshow',event=>{if(event.persisted)startPage()});
 const score=n=>st.scores[n]||{seen:0,look:0,listen:0,attempts:0,days:[],meaning:0,err:0,review:0};
 function learn(n){let s=score(n);s.seen++;s.last=tickDay();st.scores[n]=s;save()}
 const icons={
+ pencil:['.........kk..','........krrk.','.......kwrrrk','......kookwk.','.....kooykk..','....kooyk....','...kooyk.....','..kooyk......','.kwwyk.......','.kwwk........','kkkk.........'],
  cards:['......kkkkkkkk.','......kggggggk.','......kgwwwwgk.','..kkkkkkkkgwgk.','..kggggggkwwgk.','..kgwwwwgkawgk.','..kgwrwagkwwgk.','..kgwrwagkgggk.','..kgwwwwgkkkkk.','..kgwaawgk.....','..kgwwwwgk.....','..kggggggk.....','..kkkkkkkk.....'],
  flower:['....rrr....','...rooor...','...rooorr..','.rrooooorr.','rooooyoooor','roooyyyooor','.roooyooor.','..rooooor..','.rooorooor.','.roor.roor.','..rr...rr..'],
  game:['..kkkkkkkk...','..kggggggk...','..kgwwwwgkkk.','..kgwkwkgkak.','..kgwwwwgkak.','..kgwkkwgkak.','..kgwwwwgkak.','..kgwkwkgkak.','..kgwwwwgkak.','..kggggggkak.','..kkkkkkkkak.','.....kkkkkkk.'],
@@ -253,6 +254,7 @@ function log(){
   }else{s.err++;s.review=day}
  }
  if(phase==='meaning'){s.askDay=day;if(clean)s.meaning++}
+ if(g.direct)st.study={cards:[...g.pool],day,complete:phase==='meaning'||g.step===g.seq.length-1};
  st.scores[n]=s;
  let e={n,phase,clean,ms,day,size:activeSize,help:g.help,wrong:g.wrong,byText:g.byText,solo,speed:st.speed};
  st.log=[...st.log.slice(-399),e];g.events.push(e);grow(n,before);save();
@@ -357,10 +359,52 @@ function resetView(){
  $('#printout').innerHTML='';$('#notice').hidden=true;
  Garden.mood(null);window.scrollTo(0,0);
 }
+const playerLabel=p=>p.nickname?p.nickname+'（'+p.name+'）':p.name;
 function animalTiles(){
- return user.players.map((p,i)=>'<button class="animal '+p.id+'" data-act="pet:'+p.id+'" aria-label="'+p.name+'"'+(i===user.num?' aria-current="true"':'')+'>'+
-  '<span class="portrait"><canvas width="48" height="52" aria-hidden="true" data-portrait="'+p.id+'"></canvas></span>'+
-  '<span class="animal-name">'+p.name+'</span></button>').join('');
+ return user.players.map((p,i)=>{
+  const label=KarutaPark.html(playerLabel(p));
+  return '<div class="animal-slot"><button class="animal '+p.id+'" data-act="pet:'+p.id+'" aria-label="'+label+'"'+(i===user.num?' aria-current="true"':'')+'>'+
+   '<span class="portrait"><canvas width="48" height="52" aria-hidden="true" data-portrait="'+p.id+'"></canvas></span>'+
+   '<span class="animal-name'+(p.nickname.length>4?' long-name':'')+'">'+KarutaPark.html(p.nickname||p.name)+'</span></button>'+
+   '<button class="name-tag" data-act="nickname:'+p.id+'" aria-label="'+label+'の なまえを '+(p.nickname?'かえる':'つける')+'">'+
+   ico('pencil')+(p.nickname?'へんしゅう':'なまえ')+'</button></div>';
+ }).join('');
+}
+function editNickname(id,confirmDelete=false){
+ const p=user.players.find(item=>item.id===id);
+ if(!p)return;
+ if(confirmDelete&&p.nickname){
+  popup('clearName','なまえだけ けす？','<p>「'+KarutaPark.html(p.nickname)+'」を けして「'+p.name+'」に もどすよ。れんしゅうの きろくは のこるよ。</p>'+
+   '<div class="row">'+btn('nickname:'+id,'もどる')+btn('clearName:'+id,'なまえを けす','main')+'</div>'+
+   '<p class="name-error" role="alert"></p>');
+  return
+ }
+ popup('nickname',p.name+'で あそぶ ひと',
+  '<label for="nickname">なまえ（8もじまで）</label>'+
+  '<input id="nickname" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ニックネームで いいよ">'+
+  '<p class="name-error" role="alert"></p>'+
+  '<div class="row">'+btn('cancelName','やめる')+btn('saveName:'+id,'きめた','main')+'</div>'+
+  (p.nickname?btn('askClear:'+id,'なまえだけ けす','plain'):'')+
+  '<p class="detail">このブラウザにだけ ほぞんするよ。なまえを かえても きろくは のこるよ。</p>');
+ const field=$('#nickname');
+ field.value=p.nickname;
+ field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();saveNickname(id)}};
+ field.focus();
+}
+function saveNickname(id,clear=false){
+ const p=user.players.find(item=>item.id===id);
+ if(!p||modal!==(clear?'clearName':'nickname'))return;
+ const value=clear?'':$('#nickname').value.trim();
+ if(!clear&&!value){$('.name-error').textContent='なまえを いれてね。';$('#nickname').focus();return}
+ if(!KarutaPark.rename(p,value)){
+  $('.name-error').textContent='なまえを ほぞん できなかったよ。';
+  return
+ }
+ if(player()){
+  $('.pet').setAttribute('aria-label',playerLabel(player())+' ・ どうぶつを かえる');
+  friendPicker();
+ }else startPage();
+ $('[data-act="pet:'+id+'"]').focus();
 }
 function paintAnimals(){
  $$('[data-portrait]').forEach(el=>Garden.portrait(el,el.dataset.portrait));
@@ -368,7 +412,7 @@ function paintAnimals(){
 function startPage(){
  resetView();user=KarutaPark.open();st=fresh();g={phase:'animals',events:[]};
  showScreen('animals');
- say('どの こで あそぶ？','いつも おなじ こを えらんでね');
+ say('どの こで あそぶ？','えらぶと すぐ はじまるよ');
  frame('');
  $('#field').innerHTML='<div class="animals">'+animalTiles()+'</div>';
  act('<div class="start-tip">'+ico('flower')+(KarutaPark.available()?'どうぶつごとに きろくが のこるよ':'いまは きろくを のこせないよ')+'</div>');
@@ -376,7 +420,7 @@ function startPage(){
 }
 function friendPicker(){
  if(g.phase==='modes')return startPage();
- popup('friend','どの こで あそぶ？','<p>いまは '+player().name+' だよ。ちがう こを えらぶと、れんしゅうが かわるよ。</p><div class="animals">'+animalTiles()+'</div><div class="row">'+btn('close','いまの つづき','main')+'</div>');
+ popup('friend','どの こで あそぶ？','<p>いまは '+KarutaPark.html(playerLabel(player()))+' だよ。ちがう こを えらぶと、れんしゅうが かわるよ。</p><div class="animals">'+animalTiles()+'</div><div class="row">'+btn('close','いまの つづき','main')+'</div>');
  paintAnimals();
 }
 function chooseAnimal(id){
@@ -387,14 +431,17 @@ function chooseAnimal(id){
  Object.assign(randomCfg,{count:2,facing:'opposed'});
  st=KarutaPark.read(player());local=KarutaPark.available();
  Garden.set(id);soundIcon();
- $('.pet').setAttribute('aria-label',player().name+' ・ どうぶつを かえる');
- modePage();
+ $('.pet').setAttribute('aria-label',playerLabel(player())+' ・ どうぶつを かえる');
+ if(st.sound){primeTakeSound();playStartSound()}
+ begin('lesson',studyPair());
+ g.direct=true;
 }
 function howTo(){
  popup('how','あそびかた','<div class="steps-help">'+
  '<p>'+ico('heart')+'<b>すきな こを えらぼう</b><br>つぎも おなじ こを えらぶと、きろくが のこるよ。</p>'+
- '<p>'+ico('book')+'<b>「うたを おぼえる」で スタート</b><br>「む」と きこえたら「きり」の ふだ。こえに だして まねしてみよう。</p>'+
- '<p>'+ico('volume')+'<b>おなじ 2まいを くりかえそう</b><br>わすれても だいじょうぶ。「ヒント」を おしてね。</p></div>'+
+ '<p>'+ico('eye')+'<b>ふだの みぎうえを みよう</b><br>「き」は どっち？ みつけたら ふだを おしてね。</p>'+
+ '<p>'+ico('volume')+'<b>おなじ 2まいを こえで とろう</b><br>「む」と きこえたら「きり」の ふだ。まよったら「ヒント」を おしてね。</p>'+
+ '<p>'+ico('game')+'<b>ほかの あそびは「モード」から</b><br>おてほんを ききたい ときは「うたを おぼえる」を えらぼう。</p></div>'+
  btn('close','わかった！','main'));
 }
 // Choosing a tile never starts a round. A child can switch choices freely.
@@ -496,9 +543,9 @@ let importList=[],importChoice=null;
 function familyHelp(){
  const old=KarutaPark.sources();
  popup('family','おうちの方へ','<h3>動物がひとり分の目印です</h3>'+
- '<p>毎回同じ動物を選ぶと、練習した札と「うたのにわ」が続きます。記録はこの端末のブラウザに保存されます。練習中は動物を押すと交代できます。</p>'+
+ '<p>同じ動物を選ぶと、練習した札と「うたのにわ」が続きます。動物の下の鉛筆から名前を付けたり、変更・削除したりできます。名前を消しても練習記録は残ります。この端末のブラウザだけに保存します。</p>'+
  (old.length?'<div class="tip"><b>前の記録が見つかりました</b><p>まだ練習していない動物に記録をコピーできます。</p>'+btn('imports','記録を引き継ぐ','main')+'</div>':'')+
- '<h3>まずは同じ2枚で</h3><p>「うたを おぼえる」では、お手本を聞き、手がかりを見て取り、場所を変えて声だけで取ります。迷った札はもう一度出ます。</p>'+
+ '<h3>まずは同じ2枚で</h3><p>動物を押すとすぐ2枚が並びます。文字を見つけ、歌を聞いたあと、声だけで同じ札を取ります。先にお手本を聞く練習は「モード」から「うたを おぼえる」を選んでください。</p>'+
  '<p>動物を選んだあとに「おうちの方」を開くと、練習の記録や読み上げの速さを確認できます。</p>'+btn('close','とじる','main'));
 }
 function imports(){
@@ -511,7 +558,7 @@ function importInto(index){
  importChoice=importList[index];if(!importChoice)return;
  const empty=user.players.filter(KarutaPark.canImport);
  popup('destination','どの動物にコピーしますか？','<p>「'+KarutaPark.html(importChoice.name)+'」の記録を引き継ぎます。練習済みの動物は選べません。</p>'+
- (empty.length?'<div class="vlist">'+empty.map(p=>btn('copyTo:'+p.id,p.name+' にコピー','main')).join('')+'</div>':'<p>すべての動物に記録があるためコピーできません。以前の記録はそのまま残ります。</p>')+
+ (empty.length?'<div class="vlist">'+empty.map(p=>btn('copyTo:'+p.id,KarutaPark.html(playerLabel(p))+' にコピー','main')).join('')+'</div>':'<p>すべての動物に記録があるためコピーできません。以前の記録はそのまま残ります。</p>')+
  '<div class="row">'+btn('imports','もどる')+'</div>');
 }
 function copyRecord(id){
@@ -589,7 +636,7 @@ function parent(){
  let latest=st.last?.day===tickDay()?st.last.label:praise(recent);
  let m=st.picks[0]||st.last?.cards?.[0]||87;
  let f=anchor(m),word=poems[m].upper[0];
- popup('parent','おうちの方へ','<h3>'+player().name+' の記録</h3>'+
+ popup('parent','おうちの方へ','<h3>'+KarutaPark.html(playerLabel(player()))+' の記録</h3>'+
  '<p class="detail">'+(local?'このブラウザの中で、動物ごとに保存します。まなびランドとは別の記録です。':'保存できない環境です。画面を閉じると新しい記録は消えます。')+'</p>'+
  '<div class="row">'+btn('friend','動物をかえる')+(KarutaPark.sources().length?btn('imports','記録を引き継ぐ'):'')+'</div>'+
  '<div class="row">'+btn('picker','知っている歌を選ぶ','main')+btn('paperSetup','紙の札で遊ぶ')+'</div>'+
@@ -607,8 +654,13 @@ function full(n,part='voice'){if(!st.sound){st.sound=true;save();soundIcon()}spe
 document.addEventListener('click',e=>{
  const el=e.target.closest('button[data-act]');if(!el||el.disabled)return;
  let [a,b]=el.dataset.act.split(':'),n=Number(b);
- if(!player()&&!['how','parent','imports','from','copyTo','close','pet'].includes(a))return;
+ if(!player()&&!['how','parent','imports','from','copyTo','close','pet','nickname','saveName','askClear','clearName','cancelName'].includes(a))return;
  switch(a){
+ case 'nickname':editNickname(b);break;
+ case 'saveName':saveNickname(b);break;
+ case 'askClear':editNickname(b,true);break;
+ case 'clearName':saveNickname(b,true);break;
+ case 'cancelName':if(player())friendPicker();else close();break;
  case 'how':howTo();break;
  case 'imports':imports();break;
  case 'from':importInto(n);break;
