@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fff7e5">
+<meta name="description" content="2枚の札から遊べる百人一首。ひらがなを見つけて、声を聞いて、うたのにわに花を咲かせよう。全100首の朗読と意味つき。">
+<title>かるたびより｜百人一首</title>
+<link rel="stylesheet" href="./karuta/style.css">
+<link rel="preload" href="./hyakunin-audio.js" as="script">
+</head>
+<body>
+<header>
+ <div class="brand"><span data-icon="flower" aria-hidden="true"></span><span>かるたびより</span><small>百人一首</small></div>
+ <nav>
+  <button data-act="menu"><i data-icon="game"></i><b>れんしゅう</b></button>
+  <button data-act="book"><i data-icon="book"></i><b>うたずかん</b></button>
+  <button data-act="parent"><i data-icon="heart"></i><b>おうちの方</b></button>
+  <button data-act="sound" aria-label="おとを けす" id="volume"><i data-icon="volume"></i></button>
+ </nav>
+</header>
+<main>
+ <section id="land">
+  <canvas aria-hidden="true" id="garden"></canvas>
+  <div class="ask"><button class="pet" data-act="friend" aria-label="どうぶつを えらぶ"><canvas id="friend" width="48" height="52"></canvas></button><div class="bubble"><div id="say" aria-live="polite"></div></div></div>
+ </section>
+ <section id="mat">
+  <div class="session" id="steps"></div>
+  <div id="field"></div>
+  <div id="actions"></div>
+ </section>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div hidden id="notice" role="status"></div>
+<audio preload="auto" id="take-sound" src="./karuta/take.wav" playsinline></audio>
+<audio preload="auto" id="voice" playsinline></audio>
+<script src="./karuta/poems.js"></script>
+<script src="./karuta/scene.js"></script>
+<section id="printout" aria-hidden="true"></section>
+<script src="./karuta/orchard.js"></script>
+<script src="./karuta/practice.js"></script>
+<script src="./karuta/park.js"></script>
+<script src="./karuta/play.js"></script>
+<script async src="./hyakunin-audio.js" id="recordings"></script>
+</body></html>
