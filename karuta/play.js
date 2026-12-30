@@ -9,32 +9,23 @@ const kana=s=>s.normalize('NFD').replace(/[\u3099\u309a]/g,'');
 const face=n=>kana(poems[n].lower.join(''));
 function mark(n,list=ids){let t=face(n);for(let i=1;i<=t.length;i++)if(!list.some(k=>k!==n&&face(k).startsWith(t.slice(0,i))))return t.slice(0,i);return t}
 const anchor=n=>face(n).slice(0,Math.max(2,mark(n).length));
-function fresh(){return {pet:'usagi',speed:1,sound:true,picks:[],scores:{},log:[],last:null}}
+function fresh(){return {pet:'usagi',speed:1,sound:true,picks:[],scores:{},log:[],last:null,study:null}}
 let user=KarutaPark.open(),local=KarutaPark.available();
 const player=()=>user.players[user.num];
-let st=KarutaPark.read(player()),g={},aKey=0,banner,readTimer;
+let st=fresh(),g={},aKey=0,banner,readTimer;
 function save(){
+ if(!player())return;
  try{KarutaPark.write(player(),st);local=true}catch{
   if(local)toast('きろくを ほぞん できなかったよ。');
   local=false;
  }
 }
-function switchPlayer(n){
- if(n===user.num||!user.players[n])return;
- stopTakeSound();user.num=n;
- try{KarutaPark.select(player())}catch{local=false}
- st=KarutaPark.read(player());
- begin();parent()
-}
 addEventListener('pagehide',stop);
-addEventListener('pageshow',event=>{
- if(event.persisted){
-  user=KarutaPark.open();st=KarutaPark.read(player());begin()
- }
-});
+addEventListener('pageshow',event=>{if(event.persisted)startPage()});
 const score=n=>st.scores[n]||{seen:0,look:0,listen:0,attempts:0,days:[],meaning:0,err:0,review:0};
 function learn(n){let s=score(n);s.seen++;s.last=tickDay();st.scores[n]=s;save()}
 const icons={
+ cards:['......kkkkkkkk.','......kggggggk.','......kgwwwwgk.','..kkkkkkkkgwgk.','..kggggggkwwgk.','..kgwwwwgkawgk.','..kgwrwagkwwgk.','..kgwrwagkgggk.','..kgwwwwgkkkkk.','..kgwaawgk.....','..kgwwwwgk.....','..kggggggk.....','..kkkkkkkk.....'],
  flower:['....rrr....','...rooor...','...rooorr..','.rrooooorr.','rooooyoooor','roooyyyooor','.roooyooor.','..rooooor..','.rooorooor.','.roor.roor.','..rr...rr..'],
  game:['..kkkkkkkk...','..kggggggk...','..kgwwwwgkkk.','..kgwkwkgkak.','..kgwwwwgkak.','..kgwkkwgkak.','..kgwwwwgkak.','..kgwkwkgkak.','..kgwwwwgkak.','..kggggggkak.','..kkkkkkkkak.','.....kkkkkkk.'],
  book:['.............','.kkkk...kkkk.','kwwwwkkkwwwwk','kwwwawkwawwwk','kwaaaakwaaawk','kwwwwwkwwwwwk','kwaaawkwaaawk','kwwwwwkwwwwwk','kwwwwwkwwwwwk','kkkkkwkwkkkkk','kggggkkkggggk','.kkkkkkkkkkk.'],
@@ -55,35 +46,41 @@ function toast(s){let b=$('#notice');clearTimeout(banner);b.textContent=s;b.hidd
 // Keep the card tap independent of stop(), which also runs when the poem starts.
 // Use a separate Web Audio channel on touch devices. The small WAV is also
 // preloaded as an audio element for first taps and browsers without Web Audio.
-const takeSound=$('#take-sound');
-let tapContext,tapBuffer,tapSource,tapLoading=false;
+const takeSound={audio:$('#take-sound')},startSound={audio:$('#start-sound')};
+let tapContext;
 function primeTakeSound(){
- if(!st.sound)return;
- const AudioEngine=window.AudioContext||window.webkitAudioContext;
- if(!AudioEngine||!window.fetch)return;
+ if(!player()||!st.sound)return;
+ const Engine=window.AudioContext||window.webkitAudioContext;
+ if(!Engine||!window.fetch)return;
  try{
-  if(!tapContext)tapContext=new AudioEngine({latencyHint:'interactive'});
+  if(!tapContext)tapContext=new Engine({latencyHint:'interactive'});
   if(tapContext.state!=='running')tapContext.resume().catch(()=>{});
-  if(tapBuffer||tapLoading)return;
-  tapLoading=true;
-  fetch(takeSound.src).then(r=>r.arrayBuffer()).then(bytes=>tapContext.decodeAudioData(bytes))
-    .then(buffer=>{tapBuffer=buffer}).catch(()=>{}).finally(()=>{tapLoading=false});
- }catch{tapLoading=false}
-}
-function stopTakeSound(){
- if(tapSource){try{tapSource.stop()}catch{}tapSource=null}
- takeSound.pause()
-}
-function playTakeSound(){
- stopTakeSound();
- try{
-  if(tapBuffer&&tapContext.state==='running'){
-   tapSource=tapContext.createBufferSource();tapSource.buffer=tapBuffer;
-   tapSource.connect(tapContext.destination);tapSource.start();return
+  for(const fx of [takeSound,startSound]){
+   if(fx.buffer||fx.loading)continue;
+   fx.loading=true;
+   fetch(fx.audio.src).then(r=>r.arrayBuffer()).then(bytes=>tapContext.decodeAudioData(bytes))
+     .then(buffer=>{fx.buffer=buffer}).catch(()=>{}).finally(()=>{fx.loading=false});
   }
  }catch{}
- try{takeSound.currentTime=0;takeSound.play()?.catch(()=>{})}catch{}
 }
+function stopTakeSound(){
+ for(const fx of [takeSound,startSound]){
+  if(fx.source){try{fx.source.stop()}catch{}fx.source=null}
+  fx.audio.pause();
+ }
+}
+function playEffect(fx){
+ stopTakeSound();
+ try{
+  if(fx.buffer&&tapContext.state==='running'){
+   fx.source=tapContext.createBufferSource();fx.source.buffer=fx.buffer;
+   fx.source.connect(tapContext.destination);fx.source.start();return
+  }
+ }catch{}
+ try{fx.audio.currentTime=0;fx.audio.play()?.catch(()=>{})}catch{}
+}
+function playTakeSound(){playEffect(takeSound)}
+function playStartSound(){playEffect(startSound)}
 addEventListener('pointerdown',primeTakeSound,{passive:true});
 addEventListener('pointerup',primeTakeSound,{passive:true});
 addEventListener('keydown',primeTakeSound);
@@ -126,6 +123,7 @@ function layout(){
  let board=$('.board');if(!board)return;
  let n=g.board.length, W=$('#field').clientWidth,H=innerHeight-$('#mat').getBoundingClientRect().top-window.scrollY;
  let low=innerHeight<=630&&innerWidth>innerHeight,available=H-(low?125:Math.min(250,Math.max(174,innerHeight*.244)));
+ if(g.mode==='random')return layoutRandom(board,W,available);
  let gap=n<=2?Math.max(18,Math.min(W*.064,76)):n<6?16:10,gy=n>4?16:22;
  let best=0,cols=2;
  for(let k=2;k<=n;k++){let rows=Math.ceil(n/k);if(n%k!==0)continue;
@@ -138,6 +136,7 @@ function layout(){
 }
 addEventListener('resize',layout);
 function board(){
+ if(g.mode==='random')return randomBoard();
  let isLook=g.phase==='look',hl=isLook&&(g.mode==='lesson'||g.help)?mark(g.n,g.board).length:0;
  $('#field').innerHTML='<div class="board">'+g.board.map(n=>g.removed.includes(n)?'<div class="empty-slot" aria-hidden="true"></div>':card(n,hl,isLook&&g.mode==='lesson'&&g.step===0,!isLook&&!g.ready)).join('')+'</div>';layout();
 }
@@ -150,7 +149,7 @@ function waka(n,show=true,k=false){
 }
 const seen=()=>order.filter(n=>score(n).seen||score(n).attempts);
 function plan(){
- const untried=[...new Set([...player().legacy,...order])].filter(n=>!score(n).seen&&!score(n).attempts);
+ const untried=order.filter(n=>!score(n).seen&&!score(n).attempts);
  const chosen=st.picks.filter(n=>!score(n).listen&&!score(n).seen);
  const weak=seen().filter(n=>score(n).err>0||score(n).listen===0)
   .sort((a,b)=>score(a).last-score(b).last || score(b).err-score(a).err);
@@ -163,18 +162,23 @@ function plan(){
  }
  return [one,two];
 }
-function begin(mode='auto',pool=null,count=2){
+function begin(mode='auto',pool=null,count=2,opposed=false){
  if(mode==='auto')({pool,mode,count}=automatic());
  stop();if(dlg.open)dlg.close();
  let list=Array.from(new Set(pool));
  if(list.length<count)list.push(...swap(order.filter(n=>!list.includes(n))).slice(0,count-list.length));
- let b=mode==='lesson'?list.slice(0,2):swap(list).slice(0,count);
- const takeAll=mode==='match'||mode==='paper';
- let seq=mode==='lesson'?[...b,...swap(b)]:swap(b).slice(0,takeAll?b.length:Math.min(6,b.length));
+ let b=mode==='lesson'||mode==='memory'?list.slice(0,2):swap(list).slice(0,count);
+ const takeAll=mode==='match'||mode==='paper'||mode==='random';
+ let seq=mode==='memory'?[...b,...b,...swap(b)]:mode==='lesson'?[...b,...swap(b)]:swap(b).slice(0,takeAll?b.length:Math.min(6,b.length));
  g={mode,source:[...pool],seq,board:swap(b),step:0,events:[],n:seq[0],again:[],removed:[],bloomed:[],pool:b,count:b.length};
+ if(mode==='random'){
+  g.opposed=opposed;
+  if(pool.length===count)g.board=[...pool];
+ }
  Garden.set(st.pet);soundIcon();window.scrollTo(0,0);next();
 }
 function next(){
+ if(g.step===0){showScreen('game');modal=''}
  stop();Garden.mood(null);Object.assign(g,{help:false,wrong:false,repeat:false,ready:false,played:false,t0:0,locked:false,byText:false});
  if(g.step>=g.seq.length){
   if(g.mode==='paper')return paperEnd();
@@ -185,6 +189,11 @@ function next(){
   return summary()
  }
  g.n=g.seq[g.step];let n=g.n;
+ if(g.mode==='memory'){
+  if(g.step<2){g.locked=true;return teach(n)}
+  if(g.step<4)return guideCard();
+  if(g.step===4)g.board.reverse();
+ }
  if(routeTask())return;
  if(g.mode==='look'||g.mode==='lesson'&&g.step<2){
  g.phase='look';
@@ -218,7 +227,7 @@ function read(){
 function hint(){
  if(!g.ready||g.locked||!['look','listen'].includes(g.phase))return;
  const more=g.help,key=mark(g.n,g.board);g.help=true;
- if(g.phase==='listen')say('「<span>'+poems[g.n].key+'</span>」なら「<span>'+anchor(g.n)+'</span>」',anchor(g.n).length>5?'つぎの ぎょうまで みてね':'みぎうえを よくみてね',true);
+ if(g.phase==='listen')say('「<span>'+poems[g.n].key+'</span>」なら「<span>'+anchor(g.n)+'</span>」',g.opposed&&g.board.indexOf(g.n)<g.count/2?'むこうの ふだの ひだりしただよ':anchor(g.n).length>5?'つぎの ぎょうまで みてね':'みぎうえを よくみてね',true);
  else say('「<span>'+key+'</span>」を さがして','みぎうえの あかい もじだよ',key.length>2);
  $$('.board .fuda').forEach(el=>{
  let n=Number(el.dataset.act.split(':')[1]);
@@ -249,6 +258,7 @@ function log(){
  st.log=[...st.log.slice(-399),e];g.events.push(e);grow(n,before);save();
 }
 function take(n,el){
+ if(g.phase==='guide')return guidedTake(n,el);
  if(g.phase==='position')return placeTake(n,el);
  if(!g.ready||g.locked||!['look','listen'].includes(g.phase))return;
  if(!soundInputOpen()){g.repeat=true;say('ちょっと きいてみよう','こえが したら とってね',true);return}
@@ -260,16 +270,19 @@ function take(n,el){
  if(was==='listen'){
  learn(n);Garden.mood(p);
  if(g.mode==='match')g.removed.push(n);
- if(g.mode!=='match'&&!g.byText&&(g.wrong||g.help||g.repeat)&&!g.again.includes(n)){g.seq.push(n);g.again.push(n)}
+ if(g.mode!=='match'&&(g.wrong||g.help||g.repeat)&&!g.again.includes(n)&&(!g.byText||g.mode==='memory'||g.mode==='retest')){
+  if((g.mode==='memory'||g.mode==='retest')&&g.seq[g.seq.length-1]===n)g.seq.push(g.pool.find(m=>m!==n));
+  g.seq.push(n);g.again.push(n)
+ }
  }
  act((was==='listen'?btn('full','うたを きく','','volume'):'')+btn('next',g.step+1===g.seq.length&&!['lesson','recall'].includes(g.mode)?'できた！':'つぎへ','main'))
 }
 function teach(n){
  g.phase='teach';let p=poems[n];learn(n);Garden.mood(p);
  say('「<span>'+p.key+'</span>」で「<span>'+anchor(n)+'</span>」',pairLine(n,g.pool),p.key.length+anchor(n).length>4);
- frame('うたを きこう',g.step,2,'book');
+ frame(g.mode==='memory'?'おてほん':'うたを きこう',g.step,2,'book');
  $('#field').innerHTML='<div class="note"><div class="single">'+card(n,anchor(n).length,false,true)+'</div><div class="sheet">'+waka(n)+'<div class="short">'+p.q[0]+'</div></div></div>';
- act(btn('full','もういちど','','volume')+btn('next',g.step===0?'もう 1まい':'とってみる','main'));speak(n)
+ act(btn('full','もういちど','','volume')+btn('next',g.step===0?'つぎの うた':g.mode==='memory'?'いっしょに とる':'とってみる','main'));speak(n)
 }
 function question(n){
  stop();let p=poems[n];Object.assign(g,{n,phase:'meaning',ready:true,locked:false,help:false,wrong:false,byText:false,repeat:false,t0:performance.now()});
@@ -295,13 +308,16 @@ function praise(events){
  if(events.length)return 'じっくり さがして、ふだを みつけたね。';return 'いっしょに ふだを ならべよう。'
 }
 function summary(){
- stop();g.phase='summary';g.locked=true;let counts=[...new Set(g.events.filter(v=>v.phase!=='meaning').map(v=>v.n))];
+ stop();g.phase='summary';g.locked=true;
+ if(g.mode==='memory'||g.mode==='retest')return memoryResult();
+ let counts=[...new Set(g.events.filter(v=>v.phase!=='meaning').map(v=>v.n))];
  let label=praise(g.events);if(counts.length){st.last={label,day:tickDay(),cards:counts};save()}
  Garden.bounce();
  if(!counts.length){
   say('また あそぼうね','すきな ときに はじめよう');
   frame('ひとやすみ',0,0,'heart');
   $('#field').innerHTML='<div class="sheet summary"><h2>ちょっと ひとやすみ</h2></div>';
+  if(g.mode==='random')return randomActions();
   act(btn('again','もういちど','main')+btn('menu','れんしゅう'));return
  }
  let size=suggestBoard();
@@ -309,6 +325,7 @@ function summary(){
  frame('きょうの おけいこ',0,0,'heart');
  $('#field').innerHTML='<div class="sheet summary"><h2>'+label+'</h2><div class="row badges">'+counts.slice(0,4).map(n=>btn('detail:'+n,poems[n].key+' ・ '+anchor(n))).join('')+'</div></div>';
  showGarden(counts);
+ if(g.mode==='random')return randomActions();
  let chosen=g.mode==='look'||g.mode==='position'?btn('sameSound','この ふだを きく','main','volume'):
    size>2?btn('challenge',size+'まいで あそぶ','main','game'):btn('fresh','つぎの 2まい','main');
  act(btn('again','もういちど')+chosen+(size>2&&!['look','position'].includes(g.mode)?btn('fresh','おまかせ 2まい'):'')+btn('rest','おやすみ','plain'))
@@ -323,21 +340,194 @@ function popup(key,title,html){
  dlg.innerHTML='<div class="bar"><h2 id="dialog-title">'+title+'</h2><button class="close" data-act="close" aria-label="とじる">×</button></div><div class="inner">'+html+'</div>';
  if(!dlg.open)dlg.showModal();dlg.scrollTop=0
 }
-function close(){stop();dlg.close();modal='';if(g.phase==='listen'&&g.played&&!g.locked){g.ready=false;g.played=false;g.repeat=true;$$('.board .fuda').forEach(b=>b.disabled=true);say('もういちど きいてね','じゅんびが できたら おしてね',true);act(btn('read',st.sound?'よんで！':'もじで みる','sun','volume'))}}
+function close(){stop();dlg.close();modal='';if(g.phase==='modes'&&g.choice==='random')updateChoice('random');if(g.phase==='listen'&&g.played&&!g.locked){g.ready=false;g.played=false;g.repeat=true;$$('.board .fuda').forEach(b=>b.disabled=true);say('もういちど きいてね','じゅんびが できたら おしてね',true);act(btn('read',st.sound?'よんで！':'もじで みる','sun','volume'))}}
 const entry=(k,ic,t,l)=>'<button data-act="'+k+'" class="item">'+ico(ic)+'<b>'+t+'<small>'+l+'</small></b></button>';
-function menu(){
- popup('menu','れんしゅうを えらぶ','<div class="roster"><b>'+KarutaPark.html(player().name)+'</b>'+btn('parent','ひとを かえる','plain')+'</div><div class="vlist">'+
- entry('fresh','flower','おまかせ','2まいから スタート。まえの ふだも おさらい')+
- entry('setup:look','eye','もじさがし','みぎうえの もじを みつけよう')+
- entry('setup:position','game','ばしょあて','ふだを うらがえして、どこに あったか あてよう')+
- entry('setup:listen','volume','きいて かるた','こえを きいて とろう')+
- entry('setup:match','game','とりきり かるた','とった ふだが きえるよ。ぜんぶ とれるかな？')+
- entry('similar','book','にている ふだ','おとと もじの ちがいを みつけよう')+
- entry('grove:0','flower','うたの にわ','100この はなを さかせよう')+
- entry('friend','heart','いっしょに あそぶ こ','うさぎ・ねこ・くま')+'</div><div class="row">'+btn('close','いまの つづき','main')+btn('parent','おうちの方')+'</div>')
+
+// The animal is the save slot. Opening the page never picks one for a child.
+function showScreen(screen){
+ $('body').dataset.screen=screen;
+ $('#switchLabel').textContent=screen==='modes'?'どうぶつ':'モード';
+ $('#modeButton').dataset.act=screen==='modes'?'friend':'menu';
 }
+function resetView(){
+ stop();stopTakeSound();
+ if(dlg.open)dlg.close();
+ modal='';backPage='';find='';filter='all';sel=0;hideLow=false;useK=false;
+ paperIds=[];returnPaper=false;gardenIndex=0;cfg={type:'listen',range:'suggest',count:2};
+ $('#printout').innerHTML='';$('#notice').hidden=true;
+ Garden.mood(null);window.scrollTo(0,0);
+}
+function animalTiles(){
+ return user.players.map((p,i)=>'<button class="animal '+p.id+'" data-act="pet:'+p.id+'" aria-label="'+p.name+'"'+(i===user.num?' aria-current="true"':'')+'>'+
+  '<span class="portrait"><canvas width="48" height="52" aria-hidden="true" data-portrait="'+p.id+'"></canvas></span>'+
+  '<span class="animal-name">'+p.name+'</span></button>').join('');
+}
+function paintAnimals(){
+ $$('[data-portrait]').forEach(el=>Garden.portrait(el,el.dataset.portrait));
+}
+function startPage(){
+ resetView();user=KarutaPark.open();st=fresh();g={phase:'animals',events:[]};
+ showScreen('animals');
+ say('どの こで あそぶ？','いつも おなじ こを えらんでね');
+ frame('');
+ $('#field').innerHTML='<div class="animals">'+animalTiles()+'</div>';
+ act('<div class="start-tip">'+ico('flower')+(KarutaPark.available()?'どうぶつごとに きろくが のこるよ':'いまは きろくを のこせないよ')+'</div>');
+ paintAnimals();
+}
+function friendPicker(){
+ if(g.phase==='modes')return startPage();
+ popup('friend','どの こで あそぶ？','<p>いまは '+player().name+' だよ。ちがう こを えらぶと、れんしゅうが かわるよ。</p><div class="animals">'+animalTiles()+'</div><div class="row">'+btn('close','いまの つづき','main')+'</div>');
+ paintAnimals();
+}
+function chooseAnimal(id){
+ const index=user.players.findIndex(p=>p.id===id);
+ if(index<0)return;
+ if(index===user.num){if(dlg.open)close();return}
+ resetView();user.num=index;
+ Object.assign(randomCfg,{count:2,facing:'opposed'});
+ st=KarutaPark.read(player());local=KarutaPark.available();
+ Garden.set(id);soundIcon();
+ $('.pet').setAttribute('aria-label',player().name+' ・ どうぶつを かえる');
+ modePage();
+}
+function howTo(){
+ popup('how','あそびかた','<div class="steps-help">'+
+ '<p>'+ico('heart')+'<b>すきな こを えらぼう</b><br>つぎも おなじ こを えらぶと、きろくが のこるよ。</p>'+
+ '<p>'+ico('book')+'<b>「うたを おぼえる」で スタート</b><br>「む」と きこえたら「きり」の ふだ。こえに だして まねしてみよう。</p>'+
+ '<p>'+ico('volume')+'<b>おなじ 2まいを くりかえそう</b><br>わすれても だいじょうぶ。「ヒント」を おしてね。</p></div>'+
+ btn('close','わかった！','main'));
+}
+// Choosing a tile never starts a round. A child can switch choices freely.
+const practiceModes={
+ study:['cards','うたを おぼえる','おなじ 2まいを くりかえそう'],
+ quick:['game','すぐ とる','もじさがし や ランダム'],
+ random:['cards','100まいから ランダム','こえを きいて とる'],
+ look:['eye','もじさがし','みぎうえの もじを さがす'],
+ position:['game','ばしょあて','ふせた ふだを めくる'],
+ listen:['volume','きいて かるた','こえを きいて とる'],
+ match:['cards','とりきり かるた','ぜんぶ とったら おしまい'],
+ similar:['book','にている ふだ','ちがいを みつける']
+};
+function modeButtons(){
+ const due=dueToday();
+ const tip=st.study&&(!st.study.complete||st.study.day===tickDay())?'まえの 2まいを もういちど':
+  studyPair().some(n=>due.includes(n))?'まえの うたを おさらいしよう':practiceModes.study[2];
+ const tile=name=>{
+  const [icon,title,line]=practiceModes[name];
+  return '<button data-act="mode:'+name+'" aria-pressed="'+(g.choice===name)+'" class="'+(name==='study'?'study-main':'item')+'">'+
+   ico(icon)+'<b>'+title+'<small>'+(name==='study'?tip:line)+'</small></b></button>';
+ };
+ return '<div class="mode-list" role="group" aria-label="モードを えらぶ">'+
+  '<div class="mode-top">'+tile('study')+tile('quick')+'</div>'+
+  '<div class="quick-options" hidden>'+
+  '<div class="quick-row"><button data-act="mode:quick" aria-pressed="false">もじから</button>'+
+  '<button data-act="mode:random" aria-pressed="false">100まいから ランダム</button></div>'+
+  '<details class="other-modes"><summary>ほかの れんしゅう</summary>'+
+  '<div class="modes-grid">'+['look','position','listen','match','similar'].map(tile).join('')+'</div></details></div></div>';
+}
+function modeActions(){
+ return '<div class="mode-actions">'+btn('modeOptions',modeSettingText(),'plain','cards')+
+ btn('start','スタート','sun start-button','play')+btn('grove:0','うたの にわ','plain','flower')+'</div>';
+}
+function modeSettingText(){
+ return g.choice==='random'?'まいすう・むき':g.choice==='similar'?'くみあわせ':['quick','study'].includes(g.choice)?'ふだを えらぶ':'ふだ・まいすう';
+}
+function updateChoice(name){
+ if(!Object.prototype.hasOwnProperty.call(practiceModes,name)||(g.phase!=='modes'&&modal!=='menu'))return;
+ g.choice=name;
+ $$('.quick-options').forEach(panel=>panel.hidden=name==='study');
+ $$('.mode-list button').forEach(el=>el.setAttribute('aria-pressed',String(
+   el.dataset.act==='mode:'+name||el.dataset.act==='mode:quick'&&name!=='study'&&el.parentElement.classList.contains('mode-top')
+ )));
+ $$('.other-modes').forEach(panel=>panel.open=false);
+ $$('.other-modes summary').forEach(el=>el.textContent=['quick','study','random'].includes(name)?'ほかの れんしゅう':practiceModes[name][1]+'　を えらんだよ');
+ $('[data-act="modeOptions"]').innerHTML=ico('cards')+modeSettingText();
+ if(g.phase==='modes'&&!dlg.open){
+  let sub='えらんだら スタート！';
+  if(name==='random')sub=randomCfg.count+'まい・'+(randomCfg.facing==='opposed'?'むかいあわせ':'じぶんむき');
+  say(practiceModes[name][1],sub,true);
+ }
+}
+function modePage(){
+ resetView();g={phase:'modes',choice:'study',events:[]};
+ showScreen('modes');
+ say('なにして あそぶ？','えらんだら スタート！',true);
+ frame('');
+ $('#field').innerHTML=modeButtons();
+ act(modeActions());
+}
+function menu(){
+ if(g.phase==='modes'){
+  if(dlg.open)close();
+  updateChoice(g.choice);return
+ }
+ g.choice='study';
+ popup('menu','モードを えらぶ','<div class="row top-row">'+btn('close','いまの つづき','main')+btn('friend','どうぶつを かえる','plain')+'</div>'+modeButtons()+modeActions());
+}
+function startSelected(){
+ if(g.phase!=='modes'&&modal!=='menu')return;
+ const type=g.choice;
+ if(!Object.prototype.hasOwnProperty.call(practiceModes,type))return;
+ if(st.sound)playStartSound();
+ if(type==='study'){
+  const pair=studyPair();
+  // Try recalling familiar cards before showing today's model again.
+  const review=st.sound&&pair.every(n=>score(n).listen>0)&&pair.some(n=>dueToday().includes(n));
+  return startStudy(pair,review);
+ }
+ if(type==='quick')return begin('lesson',studyPair());
+ if(type==='random')return startRandom();
+ if(type==='similar')return begin('lesson',any(similarPairs));
+ const pool=nextSet();begin(type,pool,pool.length);
+}
+function modeOptions(){
+ const type=g.choice;
+ if(type==='random')return randomSetup();
+ if(type==='similar')return similarMenu();
+ if(type==='study'||type==='quick'){
+  cfg.type=type;returnPaper=false;filter='all';find='';book(true);return
+ }
+ cfg.type=type;cfg.range='suggest';cfg.count=suggestBoard();setup();
+}
+
+
+// Import by request only. The old scores remain unchanged, even after a switch.
+let importList=[],importChoice=null;
+function familyHelp(){
+ const old=KarutaPark.sources();
+ popup('family','おうちの方へ','<h3>動物がひとり分の目印です</h3>'+
+ '<p>毎回同じ動物を選ぶと、練習した札と「うたのにわ」が続きます。記録はこの端末のブラウザに保存されます。練習中は動物を押すと交代できます。</p>'+
+ (old.length?'<div class="tip"><b>前の記録が見つかりました</b><p>まだ練習していない動物に記録をコピーできます。</p>'+btn('imports','記録を引き継ぐ','main')+'</div>':'')+
+ '<h3>まずは同じ2枚で</h3><p>「うたを おぼえる」では、お手本を聞き、手がかりを見て取り、場所を変えて声だけで取ります。迷った札はもう一度出ます。</p>'+
+ '<p>動物を選んだあとに「おうちの方」を開くと、練習の記録や読み上げの速さを確認できます。</p>'+btn('close','とじる','main'));
+}
+function imports(){
+ importList=KarutaPark.sources();
+ popup('imports','前の記録を引き継ぐ','<p>コピーする記録を選んでください。元の記録は残ります。</p><div class="vlist">'+
+  importList.map((p,i)=>btn('from:'+i,KarutaPark.html(p.name)+'　声で取れた '+p.count+' 枚')).join('')+'</div>'+
+ '<div class="row">'+btn('parent','もどる')+'</div>');
+}
+function importInto(index){
+ importChoice=importList[index];if(!importChoice)return;
+ const empty=user.players.filter(KarutaPark.canImport);
+ popup('destination','どの動物にコピーしますか？','<p>「'+KarutaPark.html(importChoice.name)+'」の記録を引き継ぎます。練習済みの動物は選べません。</p>'+
+ (empty.length?'<div class="vlist">'+empty.map(p=>btn('copyTo:'+p.id,p.name+' にコピー','main')).join('')+'</div>':'<p>すべての動物に記録があるためコピーできません。以前の記録はそのまま残ります。</p>')+
+ '<div class="row">'+btn('imports','もどる')+'</div>');
+}
+function copyRecord(id){
+ const p=user.players.find(a=>a.id===id);
+ if(!p||!importChoice||modal!=='destination')return;
+ if(!KarutaPark.importFrom(p,importChoice.key)){
+  popup('notice','コピーできませんでした','<p>元の記録は残っています。コピー先が未使用か、保存できる空き容量があるかを確認してください。</p>'+btn('parent','もどる'));
+  return;
+ }
+ importChoice=null;user.num=-1;chooseAnimal(id);
+ toast(p.name+' に きろくを うつしたよ');
+}
+
+
 function source(){
- return {suggest:nextSet(),one:first,all:ids,prior:player().legacy,pick:st.picks,review:seen().filter(n=>score(n).err||score(n).review<=tickDay()),seen:seen()}[cfg.range]||first
+ return {suggest:nextSet(),one:first,all:ids,pick:st.picks,review:seen().filter(n=>score(n).err||score(n).review<=tickDay()),seen:seen()}[cfg.range]||first
 }
 function setup(){
  let pool=source(),counts=[2,4,6,8,12].filter(x=>x<=pool.length);
@@ -345,18 +535,24 @@ function setup(){
  const titles={look:'もじさがし',position:'ばしょあて',match:'とりきり かるた',listen:'きいて かるた'};
  const info={look:'みほんと おなじ もじを さがしてね。',position:'ばしょを おぼえたら、うらがえして あてよう。',match:'とった ふだは きえるよ。さいごの 1まいまで とってみよう。',listen:'ばしょを おぼえて「よんで！」を おしてね。'};
  popup('setup',titles[cfg.type],'<p>'+info[cfg.type]+'</p><h3>どの ふだに する？</h3>'+
- opts('range',[['suggest','おすすめ'],['one','一字決まり 7まい'],['seen','であった ふだ'],['pick','えらんだ ふだ'],...(player().legacy.length>=2?[['prior','まえの かるたの ふだ']]:[]),['review','おさらい'],['all','100しゅ ぜんぶ']],cfg.range)+
+ opts('range',[['suggest','おすすめ'],['one','一字決まり 7まい'],['seen','であった ふだ'],['pick','えらんだ ふだ'],['review','おさらい'],['all','100しゅ ぜんぶ']],cfg.range)+
  (cfg.range==='pick'?btn('picker','ふだを えらぶ（'+st.picks.length+'）','', 'book'):'')+
  (pool.length<2?'<div class="tip">ふだが 2まい そろったら あそべるよ。</div>':'<h3>ならべる まいすう</h3>'+opts('amount',counts.map(n=>[n,n+'まい']),cfg.count)+(cfg.type==='match'?'':'<p class="detail">1かいに 6もんまで。'+(cfg.type==='listen'?'まよった ふだは もういちど でるよ。':'')+'</p>'))+
- '<div class="row">'+btn('menu','もどる')+(pool.length>=2?btn('go','はじめる','main'):'')+(cfg.range==='pick'&&pool.length>=2?btn('pickedLesson','2まいで もじから あそぶ','sun'):'')+'</div>')
+ '<div class="row">'+btn('menu','もどる')+(pool.length>=2?btn('go','スタート','sun','play'):'')+(cfg.range==='pick'&&pool.length>=2?btn('pickedLesson','2まいずつ おぼえる','sun'):'')+'</div>')
+}
+function pickingForMode(){return !returnPaper&&['quick','study'].includes(cfg.type)}
+function pickLabel(){
+ const chosen=st.picks.length;
+ if(pickingForMode()&&chosen>=2)return 'スタート（'+chosen+'まいから 2まい）';
+ return chosen<2?'あと '+(2-chosen)+'まい えらんでね':'きめた（'+chosen+'）';
 }
 function book(picker=false){
  let total=ids.filter(n=>score(n).listen).length;
  popup(picker?'picker':'book',picker?'れんしゅうする ふだ':'うたずかん','<p>'+(picker?'2まい いじょう えらんでね。':'こえを きいて とれた ふだ　<b>'+total+' / 100</b>')+'</p>'+
  '<input id="find" type="search" autocomplete="off" aria-label="うたを さがす" placeholder="うた・さくしゃ・ばんごう で さがす">'+
  opts('filter',[['all','ぜんぶ'],['one','一字決まり'],['seen','であった'],['pick','えらんだ']],filter)+
- '<div class="row">'+(picker?btn('setupBack','きめた（'+st.picks.length+'）','main'):btn('picker','ふだを えらんで れんしゅう','main')+btn('grove:0','うたの にわ','','flower'))+'</div><div class="list" id="entries"></div>'+
- (picker?'<div class="row">'+btn('setupBack','この ふだで あそぶ','main')+'</div>':''));
+ '<div class="row">'+(picker?btn('setupBack',pickLabel(),'main'):btn('picker','ふだを えらんで れんしゅう','main')+btn('grove:0','うたの にわ','','flower'))+'</div><div class="list" id="entries"></div>'+
+ (picker?'<div class="row">'+btn('setupBack',pickLabel(),'main')+'</div>':''));
  $('#find').value=find;$('#find').oninput=e=>{find=e.target.value;renderList()};renderList()
 }
 function renderList(){
@@ -368,7 +564,7 @@ function renderList(){
  let p=poems[n],is=picker?st.picks.includes(n):score(n).listen>0;
  return '<button class="'+(is?'collected':'')+'" data-act="'+(picker?'choose:':'detail:')+n+'"><em>'+n+'ばん</em>'+p.upper[0]+(is?' ✓':'')+'<span class="detail">'+p.key+' ・ '+anchor(n)+'</span></button>'
  }).join('')||'<div>ふだが ないよ。</div>';
- if(picker)$('[data-act="setupBack"]').textContent='きめた（'+st.picks.length+'）'
+ if(picker)$$('[data-act="setupBack"]').forEach(b=>{b.textContent=pickLabel();b.disabled=st.picks.length<2})
 }
 function detail(n){
  sel=n;let p=poems[n],has=st.picks.includes(n);
@@ -381,6 +577,7 @@ function detail(n){
 function togglePick(n){st.picks=st.picks.includes(n)?st.picks.filter(v=>v!==n):[...st.picks,n];save()}
 function median(a){a.sort((a,b)=>a-b);let l=a.length;return l?(a[(l-1)>>1]+a[l>>1])/2000:null}
 function parent(){
+ if(!player())return familyHelp();
  const logged=st.log,counts=ids.map(n=>score(n)),win=counts.filter(a=>a.listen>0).length,twice=counts.filter(a=>a.days.length>=2).length;
  const recent=logged.filter(a=>a.day===tickDay());
  const metric=(phase,label)=>{
@@ -392,32 +589,47 @@ function parent(){
  let latest=st.last?.day===tickDay()?st.last.label:praise(recent);
  let m=st.picks[0]||st.last?.cards?.[0]||87;
  let f=anchor(m),word=poems[m].upper[0];
- popup('parent','おうちの方へ','<h3>遊ぶ人</h3>'+opts('who',user.players.map((p,i)=>[i,KarutaPark.html(p.name)]),user.num)+
- '<p class="detail">'+(local?'記録はこのブラウザに保存します。名前ごとに別々に遊べます。':'この環境では記録を保存できません。')+'</p>'+
- (local&&user.players.filter(p=>p.id).length<8?'<div class="row">'+btn('addPlayer','なまえを ついか')+'</div>':'')+
- (player().legacy.length?'<p class="detail">前の百人一首で集めた '+player().legacy.length+' 枚は、おまかせ練習で優先します。ここで声だけで取れた札は別に数えます。</p>':'')+
+ popup('parent','おうちの方へ','<h3>'+player().name+' の記録</h3>'+
+ '<p class="detail">'+(local?'このブラウザの中で、動物ごとに保存します。まなびランドとは別の記録です。':'保存できない環境です。画面を閉じると新しい記録は消えます。')+'</p>'+
+ '<div class="row">'+btn('friend','動物をかえる')+(KarutaPark.sources().length?btn('imports','記録を引き継ぐ'):'')+'</div>'+
  '<div class="row">'+btn('picker','知っている歌を選ぶ','main')+btn('paperSetup','紙の札で遊ぶ')+'</div>'+
  '<div class="tip"><b>今日の声かけ</b><p>'+KarutaPark.html(latest)+'</p></div>'+
  '<p>まずは紙の札も2枚だけ。読む前に「'+f+'の札はどこだっけ？」と指で確かめてから「'+word+'」と読んでみてください。場所を入れ替えてもう一回。子どもが見つけるまで待ちます。</p>'+
  '<h3>今日、自力でできた回数</h3>'+metric('look','文字を探す')+metric('position','場所を思い出す')+metric('listen','声で札を取る')+metric('meaning','意味を思い出す')+
  '<p class="detail">最初の回答で、ヒントや再生し直しを使わなかった回数です。文字での出題や、残り1枚で取った回は、声で取れた数に含めません。記録は直近400回から集計します。</p>'+
  '<h3>これまでに声だけで取れた札</h3><p>自力で取れた　<b>'+win+' / 100 枚</b>　　別の日にも　<b>'+twice+' 枚</b></p>'+
- '<p>同じ日に何度取っても、別の日の成功には数えません。次のおまかせ練習では復習の時期になった札と、手助けした札を優先します。</p>'+
+ '<p>同じ日に何度取っても、別の日の成功には数えません。「うたを おぼえる」では同じ2枚を繰り返します。翌日以降は復習の時期が来た札を優先します。2枚とも声で取れたことがあれば、先にお手本なしで試せます。</p>'+
  '<h3>朗読の速さ</h3>'+opts('speed',[[.8,'ゆっくり'],[1,'ふつう'],[1.2,'はやめ']],st.speed)+
- '<div class="row">'+btn('challenge','おすすめの'+suggestBoard()+'枚で練習')+(st.picks.length>=2?btn('pickedLesson','選んだ歌でおまかせ練習','main'):'')+btn('setup:listen','耳で取る練習')+'</div>'+
+ '<div class="row">'+btn('challenge','おすすめの'+suggestBoard()+'枚で練習')+(st.picks.length>=2?btn('pickedLesson','選んだ歌を2枚ずつ覚える','main'):'')+btn('setup:listen','耳で取る練習')+'</div>'+
  '<details><summary>札と音声の仕様・資料</summary><p class="detail">取り札は縦書きで、濁点を外した表記です。決まり字は全100首が残っているときの音を基準にしています。読みや歌の表記は版によって異なります。44番と74番は元のまなびランドの読みを使っています。全首から選べる少数札の練習用で、対戦や空札はありません。</p><p class="detail">本文・朗読　まなびランド ／ <a href="https://github.com/fumiama/OguraHyakuninIsshu" target="_blank" rel="noopener">読み札画像と漢字表記</a> ／ <a href="https://akinotakai.net/about_karuta/kimariji/" target="_blank" rel="noopener">大津あきのた会の決まり字</a></p></details>')
 }
 function full(n,part='voice'){if(!st.sound){st.sound=true;save();soundIcon()}speak(n,part)}
 document.addEventListener('click',e=>{
  const el=e.target.closest('button[data-act]');if(!el||el.disabled)return;
  let [a,b]=el.dataset.act.split(':'),n=Number(b);
+ if(!player()&&!['how','parent','imports','from','copyTo','close','pet'].includes(a))return;
  switch(a){
+ case 'how':howTo();break;
+ case 'imports':imports();break;
+ case 'from':importInto(n);break;
+ case 'copyTo':copyRecord(b);break;
+ case 'modes':modePage();break;
+ case 'mode':updateChoice(b);break;
+ case 'modeOptions':modeOptions();break;
+ case 'start':startSelected();break;
+ case 'retest':startStudy(g.pool,true);break;
+ case 'relearn':startStudy(g.pool);break;
+ case 'studyNext':startStudy(studyPair(g.pool));break;
+ case 'guideHint':guideHint();break;
+ case 'guidePlay':full(g.n,'kami');break;
+ case 'playPair':if(g.pool?.includes(n))full(n);break;
+ case 'meaningPair':meaningPair();break;
  case 'menu':menu();break;
  case 'book':returnPaper=false;find='';filter='all';book();break;
  case 'bookBack':book();break;
  case 'friend':friendPicker();break;
  case 'similar':similarMenu();break;
- case 'pair':begin('lesson',b.split(',').map(Number));break;
+ case 'pair':if(st.sound)playStartSound();begin('lesson',b.split(',').map(Number));break;
  case 'cover':placeCover();break;
  case 'peek':g.help=true;placeStart();break;
  case 'grove':gardenPage(n);break;
@@ -441,6 +653,7 @@ document.addEventListener('click',e=>{
  if(g.phase==='listen'&&g.played&&!g.locked){g.repeat=true;read()}
  else if(g.phase==='listen'&&!g.locked)readyToRead()
  else if(st.sound&&g.phase==='teach')speak(g.n);
+ else if(st.sound&&g.phase==='guide'&&!g.locked)speak(g.n,'kami');
  toast(st.sound?'おとを だすよ':'おとを けしたよ');break;
  case 'take':take(n,el);break;
  case 'next':if(g.locked){g.step++;next()}break;
@@ -449,29 +662,25 @@ document.addEventListener('click',e=>{
  case 'hint':hint();break;
  case 'read':read();break;
  case 'skip':case 'finish':summary();break;
- case 'again':begin(g.mode,g.mode==='lesson'?g.pool:g.board,g.count);break;
- case 'fresh':begin();break;
+ case 'random':randomSetup();break;
+ case 'randomAmount':randomCfg.count=n;randomSetup();break;
+ case 'randomFacing':randomCfg.facing=b;randomSetup();break;
+ case 'randomGo':if(st.sound)playStartSound();startRandom();break;
+ case 'randomSame':begin('random',g.board,g.count,g.opposed);break;
+ case 'again':
+  if(g.mode==='random')begin('random',ids,g.count,g.opposed);
+  else begin(g.mode,g.mode==='lesson'?g.pool:g.board,g.count);
+  break;
+ case 'fresh':startStudy(studyPair(g.pool||[]));break;
  case 'rest':
- stop();Garden.mood(poems[81]);say('また あそぼうね','おやすみなさい');frame('おしまい',0,0,'heart');$('#field').innerHTML='<div class="sheet summary"><h2>きょうは ここまで</h2><p class="short">'+praise(g.events)+'</p></div>';act(btn('fresh','また あそぶ','main'));break;
- case 'pickedLesson':begin('lesson',swap(st.picks).slice(0,2));break;
+ stop();Garden.mood(poems[81]);say('また あそぼうね','おやすみなさい');frame('おしまい',0,0,'heart');$('#field').innerHTML='<div class="sheet summary"><h2>きょうは ここまで</h2><p class="short">'+praise(g.events)+'</p></div>';act(btn('modes','また あそぶ','main'));break;
+ case 'pickedLesson':if(st.sound)playStartSound();startStudy(swap(st.picks).slice(0,2));break;
  case 'close':close();break;
- case 'pet':st.pet=b;save();Garden.set(b);close();Garden.bounce();break;
+ case 'pet':chooseAnimal(b);break;
  case 'speed':st.speed=n;save();parent();break;
- case 'addPlayer':
-  popup('addPlayer','なまえを ついか','<p>あだなでも いいよ。あたらしい きろくで はじまるよ。</p>'+
-    '<form id="addPlayer"><div class="row"><input id="newName" autocomplete="off" maxlength="10" placeholder="なまえ" aria-label="なまえ" required><button type="submit" class="btn main">はじめる</button></div>'+
-    '<p id="nameError" role="alert"></p></form>'+btn('parent','もどる','plain'));
-  $('#addPlayer').onsubmit=event=>{
-   event.preventDefault();
-   const error=KarutaPark.add($('#newName').value);
-   if(error){$('#nameError').textContent=error;return}
-   user=KarutaPark.open();st=KarutaPark.read(player());begin()
-  };
-  $('#newName').focus();break;
- case 'who':switchPlayer(n);break;
  case 'filter':filter=b;book(modal==='picker');break;
  case 'detail':backPage='';useK=false;hideLow=false;detail(n);break;
- case 'single':{let alt=order.find(a=>a!==sel&&face(a)[0]!==face(sel)[0]);begin('lesson',[sel,alt])}break;
+ case 'single':{let alt=order.find(a=>a!==sel&&face(a)[0]!==face(sel)[0]);startStudy([sel,alt])}break;
  case 'previous':case 'following':hideLow=false;detail((sel+(a==='previous'?98:100))%100+1);break;
  case 'letters':useK=!useK;detail(sel);break;
  case 'dplay':full(sel,hideLow?'kami':'voice');break;
@@ -481,13 +690,18 @@ document.addEventListener('click',e=>{
  case 'choose':togglePick(n);renderList();break;
  case 'setupBack':
   if(returnPaper){if(st.picks.length<2){$('[data-act="setupBack"]').textContent='2まい えらんでね';break}returnPaper=false;paperSetup()}
-  else{cfg.range='pick';setup()}break;
+  else if(pickingForMode()){
+   if(st.picks.length<2)break;
+   if(st.sound)playStartSound();
+   const pair=swap(st.picks).slice(0,2);
+   if(cfg.type==='quick')begin('lesson',pair);else startStudy(pair);
+  }else{cfg.range='pick';setup()}break;
  case 'setup':cfg.type=b;cfg.range='suggest';cfg.count=suggestBoard();setup();break;
  case 'range':cfg.range=b;setup();break;
  case 'amount':cfg.count=n;setup();break;
- case 'go':begin(cfg.type,source(),cfg.count);break;
+ case 'go':if(st.sound)playStartSound();begin(cfg.type,source(),cfg.count);break;
  }
 });
 dlg.addEventListener('cancel',e=>{e.preventDefault();close()});
 dlg.addEventListener('click',e=>{if(e.target===dlg){let r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}});
-begin();
+startPage();

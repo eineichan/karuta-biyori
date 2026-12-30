@@ -1,59 +1,45 @@
 'use strict';
-// Share the park's active player, but keep the two games' scores independent.
+// Animal slots belong to the standalone game. No player is selected at startup.
 const KarutaPark = (()=>{
- const prefix='hyakunin-isshu-v2:', shared='wakuwaku-park:', guest=prefix+'guest';
- const key=p=>p.id ? prefix+'utafuda:'+p.id : guest;
- const raw=k=>{try{return localStorage.getItem(k)}catch{return null}};
- function json(k){try{return JSON.parse(raw(k))}catch{return null}}
- function roster(k){
-  const list=json(k+'players');
-  if(!Array.isArray(list))return [];
-  return list.filter(p=>p?.id&&p.name).map(p=>({id:String(p.id),name:String(p.name).slice(0,10)}));
- }
- const normalize=name=>name.replace(/\s/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+ const animals={usagi:'うさぎ',neko:'ねこ',kuma:'くま'};
+ const prefix='karuta-biyori:animals-v1:';
+ const oldPrefix='hyakunin-isshu-v2:';
+ const pending=new Map();
  const html=text=>String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
- function previous(p,people,old){
-  if(!p.id)return null;
-  const exact=old.find(a=>a.id===p.id);
-  if(exact)return exact;
-  const same=a=>normalize(a.name)===normalize(p.name);
-  const hits=old.filter(same);
-  if(normalize(p.name)&&people.filter(same).length===1&&hits.length===1&&!people.some(a=>a.id===hits[0].id))return hits[0];
-  return null;
- }
+ const valid=n=>Number.isInteger(n)&&n>=1&&n<=100;
+ const list=values=>Array.isArray(values)?[...new Set(values.filter(valid))]:[];
  function open(){
-  const old=roster(prefix),sharedPeople=roster(shared);
-  const people=sharedPeople.length?sharedPeople:old;
-  const players=people.map(p=>{
-   const prior=previous(p,people,old);
-   const past=prior&&json(prefix+'p:'+prior.id);
-   const legacy=order.filter(n=>past?.cleared?.[n]||past?.learned?.[n]);
-   return {...p,legacy,prior:prior?.id,muted:past?.sound===false};
-  });
-  if(!players.length||raw(guest))players.push({id:'',name:'ゲスト',legacy:[]});
-  let num=players.findIndex(p=>p.id===raw(shared+'current'));
-  if(num<0)num=players.findIndex(p=>p.prior===raw(prefix+'current'));
-  return {players,num:Math.max(0,num)};
+  return {players:Object.entries(animals).map(([id,name])=>({id,name,legacy:[]})),num:-1};
  }
- function select(p){if(p.id)localStorage.setItem(shared+'current',p.id)}
- function read(p){
-  const data=json(key(p));
+ function key(p){
+  return p&&Object.prototype.hasOwnProperty.call(animals,p.id)?prefix+p.id:null;
+ }
+ function raw(k){
+  try{return localStorage.getItem(k)}catch{return undefined}
+ }
+ function parse(value){
+  try{return JSON.parse(value)}catch{return null}
+ }
+ function available(){return !pending.size&&raw(prefix)!==undefined}
+
+ function restore(p,data){
   const base=fresh();
-  base.sound=!p.muted;
-  const valid=n=>Number.isInteger(n)&&n>=1&&n<=100;
-  // Old stars are suggestions for the first lesson, never independent audio wins.
+  if(key(p))base.pet=p.id;
   if(!data||typeof data!=='object')return base;
-  if(['usagi','kuma','neko'].includes(data.pet))base.pet=data.pet;
   if([.8,1,1.2].includes(data.speed))base.speed=data.speed;
   if(typeof data.sound==='boolean')base.sound=data.sound;
-  const list=values=>Array.isArray(values)?[...new Set(values.filter(valid))]:[];
   base.picks=list(data.picks);
+  const study=data.study;
+  if(Array.isArray(study?.cards)&&study.cards.length===2&&list(study.cards).length===2&&
+     Number.isSafeInteger(study.day)&&study.day>=0&&typeof study.complete==='boolean'){
+   base.study={cards:study.cards.slice(),day:study.day,complete:study.complete};
+  }
   if(Array.isArray(data.log))base.log=data.log.filter(v=>valid(v?.n)&&[.8,1,1.2].includes(v.speed)&&valid(v.size)&&(v.ms===null||Number.isFinite(v.ms))).slice(-400);
   if(data.last&&typeof data.last.label==='string')base.last={day:data.last.day,label:data.last.label,cards:list(data.last.cards)};
-  for(const n of ids){
+  for(let n=1;n<=100;n++){
    const record=data.scores?.[n];
-   if(!record||!Array.isArray(record.days))continue;
-   const s={days:record.days.filter(Number.isInteger)};
+   if(!record||typeof record!=='object'||Array.isArray(record))continue;
+   const s={days:Array.isArray(record.days)?[...new Set(record.days.filter(Number.isInteger))]:[]};
    for(const field of ['seen','look','position','listen','attempts','meaning','err','review','last','askDay']){
     if(Number.isSafeInteger(record[field])&&record[field]>=0)s[field]=record[field];
     else if(field!=='askDay')s[field]=0;
@@ -62,27 +48,72 @@ const KarutaPark = (()=>{
   }
   return base;
  }
- function write(p,state){localStorage.setItem(key(p),JSON.stringify(state))}
- function available(){try{localStorage.getItem(guest);return true}catch{return false}}
- // A first visit can start as a guest. Only write a name on explicit request.
- function add(name){
-  name=name.trim();
-  if(!normalize(name)||name.length>10)return 'なまえは 1〜10もじで いれてね。';
-  const key=shared+'players';
-  const list=raw(key)===null?[]:json(key);
-  if(!Array.isArray(list))return 'なまえを ほぞん できなかったよ。';
-  const existing=open().players.filter(person=>person.id);
-  if(existing.length>=8)return '8にんまで あそべるよ。';
-  if(existing.some(person=>normalize(person.name)===normalize(name))||name==='ゲスト')return 'その なまえは もう あるよ。';
-  const person={id:'w'+Date.now().toString(36)+Math.floor(Math.random()*900+100),name,icon:'🐰'};
-  const keep=list.length?list:roster(prefix);
-  try{
-   localStorage.setItem(key,JSON.stringify([...keep,person]));
-   select(person);
-   return '';
-  }catch{return 'なまえを ほぞん できなかったよ。'}
+ function read(p){
+  const k=key(p);
+  return restore(p,k&&parse(pending.get(k)??raw(k)));
  }
- return {html,open,read,write,select,available,add};
+ function write(p,state){
+  const k=key(p);
+  if(!k)throw new TypeError('Select an animal before saving');
+  const value=JSON.stringify({...state,pet:p.id});
+  try{
+   localStorage.setItem(k,value);
+   pending.delete(k);
+  }catch(error){
+   // Keep each child's session intact even if persistent storage is unavailable.
+   pending.set(k,value);
+   throw error;
+  }
+ }
+
+ // Only the optional import screen reads earlier player records. Never change them.
+ function records(){
+  const entries=new Map();
+  for(const roster of ['wakuwaku-park:players',oldPrefix+'players']){
+   const people=parse(raw(roster));
+   if(!Array.isArray(people))continue;
+   for(const person of people){
+    if(!person?.id||!person.name)continue;
+    const k=oldPrefix+'utafuda:'+person.id;
+    if(!entries.has(k))entries.set(k,String(person.name).slice(0,10));
+   }
+  }
+  entries.set(oldPrefix+'guest','ゲスト');
+  return entries;
+ }
+ function played(state){
+  return !!(state.study||state.log.length||state.last?.cards.length||Object.keys(state.scores).length);
+ }
+ function sources(){
+  const result=[];
+  for(const [key,name] of records()){
+   const state=restore(null,parse(raw(key)));
+   if(!played(state))continue;
+   const count=Object.values(state.scores).filter(s=>s.listen>0).length;
+   result.push({name,key,count});
+  }
+  return result;
+ }
+ function canImport(p){
+  const k=key(p);
+  if(!k||pending.has(k))return false;
+  const value=raw(k);
+  if(value===null)return true;
+  const saved=parse(value);
+  // Refuse to replace unreadable records, including data from unknown versions.
+  return !!(saved&&typeof saved.scores==='object'&&saved.scores&&!Array.isArray(saved.scores)&&
+   !Object.keys(saved.scores).length&&Array.isArray(saved.log)&&!saved.log.length&&!saved.last&&!saved.study);
+ }
+ function importFrom(p,source){
+  if(!records().has(source))return false;
+  const copy=restore(p,parse(raw(source)));
+  if(!played(copy)||!canImport(p))return false;
+  try{
+   localStorage.setItem(key(p),JSON.stringify(copy));
+   return true;
+  }catch{return false}
+ }
+ return {html,open,read,write,available,sources,canImport,importFrom};
 })();
 
 // The original recordings are 24 kHz MPEG-2 Layer III at 48 kbps, with

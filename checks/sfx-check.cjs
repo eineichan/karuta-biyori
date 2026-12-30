@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const noop = () => {};
 const load = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const buttons = [], nodes = new Map(), listeners = {}, sounds = [];
+const buttons = [], nodes = new Map(), listeners = {}, sounds = [], starts = [];
 function widget() {
   const classes = new Set();
   return {
@@ -15,7 +15,7 @@ function widget() {
       contains: c => classes.has(c), toggle: noop
     },
     clientWidth: 640, disabled: false, innerHTML: '',
-    prepend: noop, setAttribute: noop, addEventListener: noop,
+    focus: noop, prepend: noop, setAttribute: noop, addEventListener: noop,
     querySelector: () => ({}), querySelectorAll: () => [],
     getBoundingClientRect: () => ({top: 240}),
     pause: noop, play() { this.currentTime = 2; this.onplaying?.(); return Promise.resolve(); },
@@ -40,31 +40,38 @@ Object.defineProperty(get('#field'), 'innerHTML', {
 });
 const ctx = vm.createContext({
   document: {
+    body: get('body'), documentElement: get('html'),
     querySelector: get, querySelectorAll: s => s === '.board .fuda' ? buttons : [],
     createElement: widget, addEventListener: (k, f) => listeners[k] = f
   },
   window: {scrollTo: noop, scrollY: 0}, addEventListener: noop, Audio: widget,
   localStorage: {getItem: () => null, setItem: noop},
   performance: {now: () => ++ctx.t * 1000}, t: 0, innerHeight: 920, innerWidth: 980,
-  setTimeout: noop, clearTimeout: noop, Garden: {set: noop, mood: noop, bounce: noop},
-  Orchard: {paint: noop}, record: (phase, n, sound) => sounds.push({phase, n, sound})
+  setTimeout: noop, clearTimeout: noop, Garden: {set: noop, mood: noop, bounce: noop, portrait: noop},
+  Orchard: {paint: noop}, record: (phase, n, sound) => sounds.push({phase, n, sound}),
+  recordStart: sound => starts.push(sound)
 });
 const run = code => vm.runInContext(code, ctx, {timeout: 3000});
 for (const file of ['hyakunin-audio.js', 'karuta/poems.js', 'karuta/practice.js', 'karuta/park.js']) {
   run(load(file));
 }
-const play = load('karuta/play.js');
-const declaration = /function\s+playTakeSound\s*\(\s*\)\s*\{/;
-assert(declaration.test(play), 'Missing playTakeSound()');
-run(play.replace(declaration,
-  'function playTakeSound(){record(g.phase, g.n, st.sound)} function unusedSoundOutput(){'));
-assert.equal(sounds.length, 0, 'Loading must be silent');
+// Without Web Audio the real effects use these two separate audio elements.
+run("document.querySelector('#take-sound').play = async () => { record(g.phase, g.n, st.sound) }");
+run("document.querySelector('#start-sound').play = async () => { recordStart(st.sound) }");
+run(load('karuta/play.js'));
+assert.equal(sounds.length + starts.length, 0, 'Loading must be silent');
 
 let checks = 0;
 function tap(act, expected = false, button = widget()) {
   const phase = run('g.phase'), n = run('g.n'), before = sounds.length;
+  const priorStarts = starts.length;
+  const starting = act === 'start' && (phase === 'modes' || run("modal === 'menu'")) ||
+    act === 'randomGo' && run("modal === 'random'");
+  const shouldStart = starting && run('st.sound');
   button.dataset.act = act;
   listeners.click({target: {closest: () => button}});
+  assert.deepEqual(starts.slice(priorStarts), shouldStart ? [true] : [],
+    phase + ' / ' + act + ' / start chime');
   assert.deepEqual(sounds.slice(before), expected ? [{phase, n, sound: true}] : [],
     phase + ' / ' + act + ' / sound=' + run('st.sound'));
   checks++;
@@ -84,13 +91,26 @@ function take(expected, wrong = false) {
   }
 }
 function begin(mode) {
-  const before = sounds.length;
+  const before = sounds.length + starts.length;
   run('begin(' + JSON.stringify(mode) + ',first,2)');
-  assert.equal(sounds.length, before, 'Changing mode must be silent');
+  assert.equal(sounds.length + starts.length, before, 'Internal round changes must be silent');
 }
 
+assert.equal(run('g.phase'), 'animals');
+tap('pet:usagi');
+assert.equal(run('g.phase'), 'modes');
+tap('mode:quick'); tap('mode:random'); tap('mode:study');
+assert.equal(run('g.phase'), 'modes');
+tap('start');
+assert.equal(run('g.phase'), 'teach');
+tap('start'); // A queued second click must not replay the chime.
+tap('next'); tap('next');
+assert.equal(run('g.phase'), 'guide');
+take(false, true); take(true); tap('next'); take(true); tap('next');
+assert.equal(run('g.phase'), 'listen');
+begin('lesson');
 assert.equal(run('g.phase'), 'look');
-take(true);                         // First-ever tap, before the teaching screen.
+take(true);
 assert.equal(run('g.phase'), 'teach');
 tap('full'); tap('next');
 take(false, true); tap('hint'); take(true); tap('next');
@@ -116,11 +136,21 @@ begin('match');
 for (let i = 0; i < 2; i++) { tap('read'); take(true); tap('next'); }
 begin('paper'); tap('paperRead'); tap('paperAnswer'); tap('paperEnd');
 
+tap('menu'); tap('mode:random'); tap('modeOptions');
+tap('randomAmount:4'); tap('randomFacing:opposed'); tap('randomGo');
+assert.equal(run('g.mode'), 'random');
+tap('read'); take(true); tap('next'); tap('finish');
+tap('randomSame'); tap('finish'); tap('again');
+
 tap('sound'); assert.equal(run('st.sound'), false);
-begin('look'); take(false); assert(run('g.locked'));
+tap('modes'); tap('mode:look'); tap('start');
+assert.equal(run('g.phase'), 'look');
+take(false); assert(run('g.locked'));
 begin('position'); tap('cover'); take(false); assert(run('g.locked'));
 begin('listen'); tap('read'); take(false);
 assert(run('g.byText && g.locked'));
 tap('sound'); assert.equal(run('st.sound'), true);
-begin('look'); take(true);
-console.log('Passed ' + checks + ' click checks, ' + sounds.length + ' single successful take sounds.');
+tap('modes'); tap('mode:look'); tap('start'); take(true);
+assert.equal(starts.length, 3, 'Three audible starts and one muted start');
+console.log('Passed ' + checks + ' click checks, ' + starts.length + ' start chimes and ' +
+  sounds.length + ' single successful take sounds.');

@@ -171,10 +171,6 @@ nav button{min-width:35px}nav{gap:8px}nav button b{font-size:11px}nav button:las
 .summary:has(.garden-mini) h2{font-size:clamp(16px,1.5vw,20px)}
 .row.badges{justify-content:center;margin:10px 0 3px;gap:10px}
 .badges .btn{padding:5px 12px;min-height:38px;font-size:16px}
-.friends{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.friends button{background:#f0e7c5;border:2px solid #a28f62;border-radius:8px;box-shadow:0 3px #9d7d4e;padding:8px 0}
-.friends button[aria-pressed=true]{background:#e4f0d5;border-color:var(--pine);box-shadow:0 3px var(--pine)}
-.friends canvas{width:82%;display:block;margin:0 auto 4px}
 #printout{display:none}
 @media(max-width:480px){
  .plant{padding:7px 5px;font-size:14px;letter-spacing:0}
@@ -201,6 +197,170 @@ nav button{min-width:35px}nav{gap:8px}nav button b{font-size:11px}nav button:las
  #printout .paper{background:white;color:black}
 }
 
-.roster{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
-#newName{min-height:46px;width:min(12em,100%);padding:.45em .7em;background:#fffef8;border:2px solid #b29060;border-radius:9px;font-size:17px}
 @media(max-width:370px){header{padding:0 2vw}.brand{font-size:14px}.brand span:first-child{display:none}}
+
+/* Each painted animal is one local player. */
+body:not([data-screen="animals"]) nav .start-only,
+[data-screen="animals"] :is(#modeButton,nav [data-act="book"],#volume,.pet),
+[data-screen="animals"] .bubble:before,[data-screen="animals"] .bubble:after,
+body:not([data-screen="game"]) #steps{display:none}
+[data-screen="animals"] nav [data-act="parent"]{display:flex}
+[data-screen="animals"] .bubble{min-width:min(460px,82vw);max-width:88vw;padding:clamp(12px,2.6svh,30px) 18px}
+[data-screen="animals"] .bubble h1{color:#204f43}
+[data-screen="animals"] .ask{height:100%;bottom:0}
+[data-screen="animals"] #mat{gap:0;padding-block:clamp(20px,5svh,70px)}
+[data-screen="animals"] #actions{min-height:0;margin-top:clamp(18px,4svh,42px)}
+.start-tip{display:flex;gap:.6em;align-items:center;font-size:clamp(14px,1.6vw,21px);color:#5c3c28}
+.animals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,3.1vw,48px);width:min(100%,89svh,910px)}
+.animal{--frame:#a24434;--tint:#ffdfc6;--back:#fff5db;position:relative;display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:4%;background:var(--back);color:var(--frame);border:clamp(3px,.48vw,7px) solid var(--frame);border-radius:4%;box-shadow:0 0 0 2px #483225,0 6px #483225,0 11px #92683755,0 14px 11px #61330920,inset 0 0 0 3px #fffbeb;aspect-ratio:.78;transition:transform .18s}
+.animal.neko{--frame:#26675d;--tint:#c1e4d4;--back:#f3f9e6}
+.animal.kuma{--frame:#654863;--tint:#e4d1e7;--back:#fff3eb}
+.portrait{position:relative;display:block}
+.portrait:before{content:"";position:absolute;inset:12% 11% 0;background:var(--tint);border-radius:50%}
+.portrait canvas{position:relative;z-index:1;width:85%;height:auto}
+.animal-name{align-self:center;font-size:clamp(17px,min(3.1vw,4.4svh),38px);letter-spacing:.08em;line-height:1.4}
+.animal[aria-current="true"]{outline:4px solid #e09426;outline-offset:3px}
+.animal:active,.study-main:active,.item:active{transform:translateY(3px)}
+@media(hover:hover){
+ .animal:hover{transform:translateY(-5px)}
+ .animal:hover canvas{transform:translateY(-3px)}
+ .study-main:hover,.item:hover{filter:brightness(1.07);transform:translateY(-2px)}
+}
+dialog .animals{gap:16px;margin:20px 0 24px;width:100%}
+dialog .animal-name{font-size:clamp(15px,3.6vw,22px)}
+.steps-help b{margin-left:9px;color:var(--pine)}
+/* Make the daily pair prominent, with a separate, deliberate start action. */
+[data-screen="modes"]{--hill:clamp(145px,26svh,274px)}
+[data-screen="modes"] #mat{gap:clamp(12px,2.2svh,24px);padding-block:clamp(16px,3.6svh,44px) max(24px,env(safe-area-inset-bottom));justify-content:center}
+[data-screen="modes"] #field{flex:0}
+[data-screen="modes"] #actions{min-height:0}
+.mode-list,.mode-actions{display:grid;width:min(880px,100%);gap:clamp(14px,2.3svh,25px);margin-inline:auto}
+.mode-top,.modes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,1.5vw,20px)}
+.mode-top{grid-template-columns:1.45fr 1fr}
+.mode-list button{position:relative;display:flex;align-items:center;justify-content:center;gap:.8em;line-height:1.45;background:var(--paper);color:var(--ink);border:3px solid #916d49;border-radius:12px;box-shadow:0 4px #715537,0 8px #886c454a,inset 0 0 0 3px #fff}
+.mode-list button[aria-pressed=true]{background:#205e4b;color:#fffbe6;border-color:#163e34;box-shadow:0 4px #13382f,0 8px #886c454a,inset 0 0 0 3px #518c70}
+.mode-list button[aria-pressed=true]:after{content:"";display:block;background:#ffda70;position:absolute;right:13px;top:13px;width:17px;height:14px;clip-path:polygon(0 48%,16% 32%,40% 58%,86% 0,100% 14%,43% 100%)}
+.mode-list small{display:block;font-size:clamp(14px,1.22vw,17px);color:#77573e;letter-spacing:0;margin-top:.1em}
+.mode-list [aria-pressed=true] small{color:#fff2bd}
+.study-main{padding:clamp(16px,3.1svh,32px) 18px;font-size:clamp(26px,2.6vw,38px);letter-spacing:.04em}
+.study-main small{font-size:clamp(15px,1.55vw,21px)}
+.study-main i{font-size:1.5em}
+.mode-top .item{font-size:clamp(18px,1.65vw,24px);text-align:left;padding:clamp(14px,2svh,26px) 18px}
+.quick-row{display:flex;justify-content:center;gap:12px;margin:0 0 10px}
+.quick-row button{font-size:clamp(15px,1.3vw,18px);padding:9px 20px;min-height:46px}
+.quick-row button[aria-pressed=true]:after{display:none}
+.recap{margin-top:14px}
+.recap summary{font-size:15px;cursor:pointer}
+.recap .btn{font-size:15px;min-height:44px}
+.mode-actions{grid-template-columns:1fr 1.3fr 1fr;align-items:center}
+.mode-actions .btn{min-height:46px;gap:.4em;padding-inline:0}
+.mode-actions .plain{font-size:clamp(15px,1.34vw,19px);text-decoration:none}
+.mode-actions .start-button{font-size:clamp(22px,2.2vw,32px);letter-spacing:.08em;min-height:clamp(60px,8svh,84px);box-shadow:0 5px var(--strong),0 9px #80562742,inset 0 -4px #e89a36,inset 0 4px #ffdd89}
+.start-button rect{fill:var(--ink)}
+.other-modes summary{width:fit-content;margin:auto;cursor:pointer;color:#563728;font-size:clamp(16px,1.3vw,20px);line-height:2.3;min-height:42px;padding:3px 20px}
+.other-modes[open] summary{margin-bottom:10px}
+.modes-grid .item{font-size:clamp(16px,1.36vw,19px);padding:10px 8px;gap:.65em;min-height:64px}
+.modes-grid .item small{font-size:clamp(13px,1.15vw,16px)}
+.modes-grid .item:last-child{grid-column:1/-1}
+.top-row{margin-top:0;justify-content:space-between}
+dialog .mode-list{gap:14px}
+dialog .mode-top{grid-template-columns:1fr}
+dialog .mode-top .item{flex-direction:row;justify-content:center;gap:12px}
+dialog .mode-list .item{font-size:16px;padding:10px}
+dialog .mode-list .item small{font-size:13px}
+dialog .study-main{padding:12px;font-size:22px}
+dialog .study-main small{font-size:14px}
+dialog .mode-actions{gap:8px;margin-top:10px}
+dialog .mode-actions .btn{font-size:14px}
+dialog .mode-actions .start-button{font-size:21px;min-height:54px}
+.pair-replay{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}
+.pair-replay button{font-size:clamp(16px,1.6vw,21px);padding:6px 12px;min-height:44px;letter-spacing:0;gap:.3em}
+.pair-replay b{color:var(--red)}
+@media(max-width:750px){
+ .mode-list button{gap:8px}
+ .mode-list .item{flex-direction:column;text-align:center;padding:10px 3px;gap:4px}
+ .mode-list .item i{font-size:18px}
+ .mode-list button[aria-pressed=true]:after{right:9px;top:9px;width:14px;height:12px}
+ .mode-actions{gap:8px}
+ .mode-actions .plain{font-size:14px}
+}
+@media(max-width:560px){
+ .mode-top{grid-template-columns:1fr;gap:14px}
+ .mode-top .item{flex-direction:row;gap:12px}
+ .mode-top .item b{font-size:18px}
+ .mode-top .item i{font-size:21px}
+ .quick-row{gap:8px}
+ .quick-row button{font-size:clamp(13px,3.8vw,16px);padding:7px 9px}
+ [data-screen="animals"] #say h1{font-size:clamp(21px,6vw,28px)}
+ [data-screen="animals"] #field{flex:0;display:block}
+ [data-screen="animals"] #mat{justify-content:center;padding:24px 7vw max(42px,8svh)}
+ [data-screen="animals"] .animals{gap:3vw}
+ [data-screen="animals"] .animal{aspect-ratio:.67}
+ [data-screen="animals"] .start-tip{font-size:clamp(13px,3.55vw,16px)}
+ [data-screen="animals"] nav{gap:16px}
+ [data-screen="modes"]{--hill:clamp(125px,23svh,226px)}
+ [data-screen="modes"] #mat{padding-block:clamp(16px,3.5svh,31px) max(14px,env(safe-area-inset-bottom));gap:10px}
+ .mode-list .item,dialog .mode-list .item{font-size:clamp(14px,3.92vw,18px);padding:11px 3px;min-height:78px;letter-spacing:-.015em}
+ .mode-list .item small,dialog .mode-list .item small{font-size:clamp(11px,3.15vw,14px);margin-top:1px}
+ .study-main,dialog .study-main{padding:clamp(16px,3svh,25px) 15px clamp(16px,3svh,25px) 5px;font-size:clamp(19px,5.7vw,26px)}
+ .study-main small,dialog .study-main small{font-size:clamp(13px,3.6vw,15px)}
+ .study-main i{font-size:1.25em}
+ .mode-actions{grid-template-columns:1fr 1fr;gap:11px 6px}
+ #actions .mode-actions .btn,dialog .mode-actions .btn{font-size:14px;min-height:44px;padding:4px 0}
+ #actions .mode-actions .start-button,dialog .mode-actions .start-button{font-size:23px;grid-column:1/-1;grid-row:1;min-height:56px;width:82%;margin:auto}
+ .pair-replay button{font-size:16px}
+}
+@media(max-height:630px) and (orientation:landscape){
+ [data-screen="animals"] #mat{padding-block:13px}
+ [data-screen="animals"] .animals{width:min(100%,112svh)}
+ [data-screen="animals"] #actions{margin-top:15px}
+ [data-screen="animals"] .start-tip{font-size:14px}
+ [data-screen="modes"]{--hill:103px}
+ [data-screen="modes"] #mat{gap:4px;padding-block:12px}
+ .mode-list{gap:11px}
+ .mode-list .item{flex-direction:row;font-size:15px;padding:6px;gap:5px;min-height:48px}
+ .mode-list .item small{font-size:12px}
+ .study-main{padding:6px;font-size:20px}
+ .mode-actions .start-button{min-height:44px;padding:6px 12px;font-size:19px}
+ .mode-actions .plain{font-size:14px}
+ .other-modes summary{padding:0 15px;font-size:14px;min-height:32px}
+}
+
+/* Two equal sides in a face-to-face random round. Turn just the paper so the
+   button's hover, hint, and success animations leave the text facing the player. */
+.random-board.opposed{grid-template-columns:1fr;gap:var(--middle);position:relative}
+.random-board.opposed:before{content:"";position:absolute;top:50%;left:0;right:0;border-top:2px dashed #93653780}
+.random-side{display:grid;grid-template-columns:repeat(var(--cols),var(--wide));gap:var(--rowgap) var(--gap)}
+.random-side:first-child .paper,.random-facing .choice:first-child i:nth-child(-n+2){transform:rotate(180deg)}
+.random-facing .row{display:grid;grid-template-columns:1fr 1fr}
+.random-facing .choice{flex-direction:column;padding:10px 3px;font-size:clamp(14px,3.8vw,16px)}
+.random-demo{display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:15px}
+.random-demo i{color:var(--ink);background:#fffdf2;border:2px solid #285b4b;width:24px;height:32px;font-family:var(--card)}
+@media(max-width:750px) and (orientation:portrait){
+ :root:has(.random-board){--hill:clamp(142px,22svh,205px)}
+}
+
+@media(min-width:751px) and (min-height:750px){
+ [data-screen="modes"] #mat{gap:clamp(28px,4svh,44px)}
+ #field .mode-top button{flex-direction:column;gap:10px;text-align:center;min-height:clamp(175px,23svh,245px)}
+ #field .mode-top .item{font-size:clamp(21px,1.85vw,28px)}
+ #field .mode-top .item i{font-size:1.85em}
+ #field .mode-top .study-main i{font-size:1.65em}
+ #field .mode-top small{font-size:clamp(16px,1.3vw,21px)}
+}
+@media(max-width:560px){
+ .mode-top .item small{font-size:13px}
+ .mode-list .mode-top .item{text-align:center}
+ [data-screen="game"] #actions:has([data-act="retest"]){display:grid;grid-template-columns:1fr 1fr}
+ #actions .btn[data-act="retest"]{grid-column:1/-1}
+}
+@media(max-width:560px) and (max-height:760px){
+ :root:has(.random-board){--hill:clamp(116px,19svh,142px)}
+ :root:has(.random-board) #mat{padding-top:12px;padding-bottom:max(14px,env(safe-area-inset-bottom));gap:10px}
+ :root:has(.random-board) #actions{min-height:48px}
+ [data-screen="game"]:has(.note,.pair-replay){--hill:clamp(124px,21svh,157px)}
+ [data-screen="game"]:has(.note,.pair-replay) #mat{padding-block:13px 18px;gap:10px}
+ [data-screen="game"] .note{gap:13px}
+ [data-screen="game"] .note .single{width:min(14svh,94px)}
+ [data-screen="game"] .short{font-size:15px}
+}

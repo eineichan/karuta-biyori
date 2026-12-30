@@ -43,15 +43,16 @@ function soundInputOpen(){
 }
 function readyToRead(){
  g.ready=false;g.played=false;
- let firstTurn=!g.step||g.mode==='lesson'&&g.step===2;
- let label=g.mode==='recall'?'おさらい':g.mode==='match'?'とりきり かるた':'きいて とろう';
- let index=g.step-(g.mode==='lesson'?2:0),total=g.seq.length-(g.mode==='lesson'?2:0);
+ let offset=g.mode==='memory'?4:g.mode==='lesson'?2:0;
+ let firstTurn=g.step===offset;
+ let label=g.mode==='random'?'ランダム':g.mode==='recall'||g.mode==='retest'?'おさらい':g.mode==='match'?'とりきり かるた':'きいて とろう';
+ let index=g.step-offset,total=g.seq.length-offset;
  frame(label,index,total,'volume');
- say(firstTurn?(g.mode==='recall'?'まえの ふだ、わかるかな？':'ばしょを おぼえよう'):'つぎの ふだだよ',
-  firstTurn?'じゅんびが できたら おしてね':g.mode==='match'?'のこった ふだを みてね':'ならんだ ふだを みてね',true);
+ say(firstTurn?(g.mode==='memory'?'ばしょが かわったよ':g.mode==='recall'||g.mode==='retest'?'まえの ふだ、わかるかな？':'ばしょを おぼえよう'):'つぎの ふだだよ',
+  firstTurn&&g.opposed?'むこうは さかさまの ふだだよ':firstTurn?(g.mode==='memory'?'おぼえたら したの ボタンを おしてね':'じゅんびが できたら おしてね'):g.mode==='match'?'のこった ふだを みてね':'ならんだ ふだを みてね',true);
  board();
  act(btn('read',st.sound?'よんで！':'もじで みる','sun',st.sound?'volume':'book')+
-  (g.mode==='lesson'?'':btn('finish','ここまで','plain')));
+  (g.mode==='lesson'?'':g.mode==='retest'&&firstTurn?btn('relearn','おてほんを みる','plain'):btn('finish','ここまで','plain')));
 }
 function placeStart(){
  g.phase='position';g.ready=false;
@@ -92,8 +93,9 @@ function pairLine(n,board){
  if(other) return 'さいごの「'+k.at(-1)+'」と「'+poems[other].key.at(-1)+'」を ききわけよう';
  return 'うたの はじめと ふだの はじめ';
 }
+const similarPairs=[[15,50],[31,64],[11,76],[7,12],[1,79],[27,49],[42,75],[83,93],[1,15],[20,88],[26,56]];
 function similarMenu(){
- const list=[[15,50],[31,64],[11,76],[7,12],[1,79],[27,49],[42,75],[83,93],[1,15],[20,88],[26,56]];
+ const list=similarPairs;
  popup('similar','にている ふだ','<p>いっしょに ならべて、ちがう ところを みつけよう。</p><div class="vlist">'+
  list.map(([a,b],i)=>{
   let near=i<8;
@@ -173,9 +175,113 @@ function showGarden(counts){
  open.innerHTML='<canvas aria-hidden="true"></canvas><span>'+name+'　'+known().length+' / 100</span>';
  sheet.prepend(open);Orchard.paint(open.querySelector('canvas'),items.map(medal),page%4);
 }
-function friendPicker(){
- popup('friend','だれと あそぶ？','<p>すきな こを えらんでね。</p><div class="friends">'+[['usagi','うさぎ'],['neko','ねこ'],['kuma','くま']].map(([v,l])=>
- '<button data-act="pet:'+v+'" aria-pressed="'+(st.pet===v)+'"><canvas width="48" height="52" aria-hidden="true"></canvas>'+l+'</button>').join('')+'</div>');
- $$('.friends canvas').forEach(can=>Garden.portrait(can,can.parentNode.dataset.act.split(':')[1]));
+
+// Keep today's two cards together unless the child asks to change pairs.
+function studyPair(skip=[]){
+ const previous=st.study;
+ if(!skip.length&&previous&&(!previous.complete||previous.day===tickDay()))return [...previous.cards];
+ const pool=[...new Set([...dueToday(),...st.picks.filter(n=>!score(n).listen),
+   ...order.filter(n=>score(n).err>0),...order.filter(n=>!score(n).listen&&!score(n).seen),
+   ...order.filter(n=>!score(n).listen),...order.slice().sort((a,b)=>(score(a).last||0)-(score(b).last||0))])].filter(n=>!skip.includes(n));
+ const one=pool[0],second=pool.slice(1).find(n=>face(n)[0]!==face(one)[0]&&score(n).listen===0);
+ return [one,second&&!dueToday().includes(pool[1])&&!st.picks.includes(pool[1])?second:pool[1]];
+}
+function startStudy(cards=studyPair(),testOnly=false){
+ const pair=cards.slice(0,2);
+ if(pair.length<2||pair[0]===pair[1]||pair.some(n=>!ids.includes(n)))return;
+ st.study={cards:pair,day:tickDay(),complete:false};
+ save();begin(testOnly?'retest':'memory',pair,2);
+}
+function guideCard(){
+ const p=poems[g.n];
+ g.phase='guide';g.ready=true;g.help=true;
+ frame('いっしょに とろう',g.step-2,2,'cards');
+ say('「<span>'+p.key+'</span>」で「<span>'+anchor(g.n)+'</span>」','あかい もじを みて とってね',true);
+ $('#field').innerHTML='<div class="board">'+g.board.map(n=>card(n,anchor(n).length,true)).join('')+'</div>';layout();
+ act(btn('guidePlay','もういちど','','volume')+btn('guideHint','ヒント','','bulb'));
+ speak(g.n,'kami');
+}
+function guideHint(){
+ if(g.phase!=='guide'||g.locked)return;
+ const target=$('[data-act="take:'+g.n+'"]');
+ if(target)target.classList.add('flash');
+ say('「<span>'+anchor(g.n)+'</span>」は ここ！','ひかる ふだを とってみよう',true);
+}
+function guidedTake(n,el){
+ if(!g.ready||g.locked)return;
+ if(n!==g.n)return guideHint();
+ g.locked=true;stop();
+ if(st.sound)playTakeSound();
+ Garden.bounce();el.classList.add('win');
+ $$('.board .fuda').forEach(b=>b.disabled=true);
+ say('みつけたね！','「'+poems[n].key+'」で「'+anchor(n)+'」');
+ act(btn('next',g.step===2?'つぎの ふだ':st.sound?'こえだけで とる':'じぶんで とる','main'));
+}
+function memoryResult(){
+ const wins=new Set(g.events.filter(e=>e.phase==='listen'&&e.clean).map(e=>e.n));
+ const complete=g.step>=g.seq.length;
+ st.study={cards:g.pool.slice(0,2),day:tickDay(),complete};
+ if(g.events.length)st.last={label:praise(g.events),day:tickDay(),cards:[...g.pool]};
+ save();
+ const both=wins.size===2;
+ say(both?'2まい とれたね！':'いっしょに おさらい','ふだを おすと うたが きけるよ',true);
+ frame('きょうの 2まい',0,0,'book');
+ $('#field').innerHTML='<div class="sheet summary"><div class="pair-replay">'+g.pool.map(n=>
+  '<button class="btn" data-act="playPair:'+n+'">'+ico('volume')+'<b>'+poems[n].key+'</b> → '+anchor(n)+'</button>').join('')+'</div>'+
+  '<details class="recap"><summary>もっと おさらい</summary>'+btn('relearn','おてほんを みる','plain')+btn('meaningPair','うたの いみ','plain')+'</details></div>';
+ showGarden(g.pool);
+ act(btn('retest','もういちど とる','main','game')+
+   btn('studyNext','つぎの 2まい')+btn('modes','おしまい','plain'));
+}
+function meaningPair(){
+ if(!['memory','retest'].includes(g.mode)||g.phase!=='summary')return;
+ const list=[...g.pool].sort((a,b)=>score(a).meaning-score(b).meaning||(score(a).askDay||0)-(score(b).askDay||0));
+ question(list[0]);
 }
 
+// Draw from all 100 poems, independently of saved picks and skill level.
+const randomCfg={count:2,facing:'opposed'};
+function randomSetup(){
+ const preview='<span class="random-demo" aria-hidden="true"><i>む</i><i>す</i><i>め</i><i>ふ</i></span>';
+ popup('random','100まいから ランダム',
+  '<p>100まいから ふだを ひくよ。こえを きいて とってね。</p>'+
+  '<h3>なんまい ならべる？</h3>'+opts('randomAmount',seasonalSteps.map(n=>[n,n+'まい']),randomCfg.count)+
+  '<h3>ふだの むきは？</h3><div class="random-facing">'+
+  opts('randomFacing',[['opposed',preview+'むかいあわせ'],['upright',preview+'ぜんぶ じぶんむき']],randomCfg.facing)+'</div>'+
+  '<div class="row">'+btn('menu','もどる')+btn('randomGo',randomCfg.count+'まいで スタート','sun','play')+'</div>')
+}
+function startRandom(){
+ begin('random',ids,randomCfg.count,randomCfg.facing==='opposed');
+}
+function randomActions(){
+ act(btn('randomSame','おなじ ふだで')+btn('again','ひきなおす','main','game')+btn('random','まいすう・むき','plain'))
+}
+function randomBoard(){
+ const half=g.count/2;
+ const cards=list=>list.map(n=>card(n,0,false,!g.ready)).join('');
+ const side=(list,far)=>'<div class="random-side" role="group" aria-label="'+(far?'むこうの ふだ':'てまえの ふだ')+'">'+cards(list)+'</div>';
+ $('#field').innerHTML='<div class="board random-board'+(g.opposed?' opposed':'')+'">'+
+  (g.opposed?side(g.board.slice(0,half),true)+side(g.board.slice(half),false):cards(g.board))+'</div>';
+ layout();
+}
+function layoutRandom(board,width,available){
+ // Keep equal sides and full rows. On short screens prefer scrolling to tiny kana.
+ const sides=g.opposed?2:1, perSide=g.count/sides;
+ const gap=width<410?10:16, rowGap=width<530?14:18, middle=width<530?25:34;
+ const minimum=Math.min(88,Math.floor((width-2*gap)/3));
+ // On a small portrait screen, fit four rows while keeping room for the controls.
+ const minSize=perSide>=4&&width<530?Math.min(minimum,perSide===4?66:62):minimum;
+ let cols=1,wide=0;
+ for(let k=1;k<=perSide;k++){
+  if(perSide%k!==0)continue;
+  const across=(width-(k-1)*gap)/k;
+  if(across<minSize)continue;
+  const rows=g.count/k;
+  const down=(available-(rows-sides)*rowGap-(sides-1)*middle)*.706/rows;
+  const size=Math.floor(Math.min(255,across,Math.max(minSize,down)));
+  if(size>=wide){wide=size;cols=k}
+ }
+ for(const [name,value] of Object.entries({cols,wide:wide+'px',gap:gap+'px',rowgap:rowGap+'px',middle:middle+'px'})){
+  board.style.setProperty('--'+name,value)
+ }
+}
