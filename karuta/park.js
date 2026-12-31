@@ -75,7 +75,9 @@ const KarutaPark = (()=>{
  function write(p,state){
   const k=key(p);
   if(!k)throw new TypeError('Select an animal before saving');
-  const value=JSON.stringify({...state,pet:p.id});
+  store(k,JSON.stringify({...state,pet:p.id}));
+ }
+ function store(k,value){
   try{
    localStorage.setItem(k,value);
    pending.delete(k);
@@ -84,6 +86,27 @@ const KarutaPark = (()=>{
    pending.set(k,value);
    throw error;
   }
+ }
+
+ // The draw order is independent of scores and of the pair saved for review.
+ function drawPair(p,all,shuffle,previous=[]){
+  if(!key(p))throw new TypeError('Select an animal before drawing');
+  const k='karuta-biyori:draw-v1:'+p.id;
+  const saved=parse(pending.get(k)??raw(k));
+  const usable=Array.isArray(saved?.deck)&&saved.deck.length===all.length&&
+   list(saved.deck).length===all.length&&Number.isInteger(saved.at)&&
+   saved.at>=0&&saved.at<=all.length&&saved.at%2===0;
+  let deck=usable?saved.deck:[],at=usable?saved.at:0;
+  if(at===deck.length){
+   // Choose the first two uniformly without immediately repeating the last deal.
+   const last=usable?deck.slice(-2):previous;
+   const first=shuffle(all.filter(n=>!last.includes(n))).slice(0,2);
+   deck=first.concat(shuffle(all.filter(n=>!first.includes(n))));
+   at=0;
+  }
+  const pair=deck.slice(at,at+2);
+  try{store(k,JSON.stringify({deck,at:at+2}))}catch{/* store keeps the deck in memory */}
+  return pair;
  }
 
  // Only the optional import screen reads earlier player records. Never change them.
@@ -133,7 +156,7 @@ const KarutaPark = (()=>{
    return true;
   }catch{return false}
  }
- return {html,open,read,write,rename,available,sources,canImport,importFrom};
+ return {html,open,read,write,drawPair,rename,available,sources,canImport,importFrom};
 })();
 
 // The original recordings are 24 kHz MPEG-2 Layer III at 48 kbps, with

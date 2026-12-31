@@ -12,7 +12,7 @@ const anchor=n=>face(n).slice(0,Math.max(2,mark(n).length));
 function fresh(){return {pet:'usagi',speed:1,sound:true,picks:[],scores:{},log:[],last:null,study:null}}
 let user=KarutaPark.open(),local=KarutaPark.available();
 const player=()=>user.players[user.num];
-let st=fresh(),g={},aKey=0,banner,readTimer;
+let st=fresh(),g={},aKey=0,banner,readTimer,flowTimer;
 function save(){
  if(!player())return;
  try{KarutaPark.write(player(),st);local=true}catch{
@@ -87,8 +87,8 @@ addEventListener('pointerup',primeTakeSound,{passive:true});
 addEventListener('keydown',primeTakeSound);
 addEventListener('pagehide',stopTakeSound);
 function soundIcon(){$('#volume').innerHTML=ico(st.sound?'volume':'off');$('#volume').setAttribute('aria-label',st.sound?'おとを けす':'おとを だす')}
-function stop(){aKey++;voice.onplaying=voice.onended=voice.onerror=null;voice.pause();clearTimeout(readTimer)}
-function speak(n,part='voice',start,fail){
+function stop(){aKey++;clearTimeout(flowTimer);voice.onplaying=voice.onended=voice.onerror=null;voice.pause();clearTimeout(readTimer)}
+function speak(n,part='voice',start,fail,ended){
  stop();let key=aKey,bad=()=>{if(key!==aKey)return;stop();if(fail)fail();else toast('こえが でなかったよ。もういちど おしてね。')};
  if(!st.sound){if(fail)fail();return}
  const src=narration(n,part);
@@ -99,23 +99,32 @@ function speak(n,part='voice',start,fail){
   pack.addEventListener('load',()=>{
    if(key!==aKey)return;
    $('#notice').hidden=true;
-   if(narration(n,part))speak(n,part,start,fail);else bad()
+   if(narration(n,part))speak(n,part,start,fail,ended);else bad()
   },{once:true});
   pack.addEventListener('error',bad,{once:true});
   readTimer=setTimeout(bad,8000);
   return
  }
  voice.src=src;voice.playbackRate=st.speed;voice.onerror=bad;
+ if(ended)voice.onended=()=>{if(key===aKey)ended()};
  readTimer=setTimeout(()=>{if(key===aKey&&voice.readyState<2)bad()},6500);
  voice.onplaying=()=>{if(key!==aKey)return;clearTimeout(readTimer);if(start)start();voice.onplaying=null};
  try{voice.play()?.catch(bad)}catch{bad()}
 }
 function say(top,sub='',sm=false){$('#say').innerHTML='<h1 class="'+(sm?'long':'')+'">'+top+'</h1><p>'+sub+'</p>'}
 function frame(title,idx=0,total=0,icon='flower'){
- $('#steps').innerHTML='<span>'+ico(icon)+title+'</span>'+(total?'<span aria-label="'+(idx+1)+'もんめ">'+(total<=6?Array.from({length:total},(_,i)=>'<i class="pip '+(i===idx?'cur':i<idx?'done':'')+'"></i>').join(''):(idx+1)+' / '+total)+'</span>':'');
+ if(g.direct)trail(title,icon);
+ else $('#steps').innerHTML='<span>'+ico(icon)+title+'</span>'+(total?'<span aria-label="'+(idx+1)+'もんめ">'+(total<=6?Array.from({length:total},(_,i)=>'<i class="pip '+(i===idx?'cur':i<idx?'done':'')+'"></i>').join(''):(idx+1)+' / '+total)+'</span>':'');
  $('#field').innerHTML='';$('#actions').innerHTML='';
 }
-function act(s){$('#actions').innerHTML=s}
+function act(s){
+ $('#actions').innerHTML=s+(g.direct?btn('pause','ひとやすみ','plain'):'');
+}
+function trail(title,icon){
+ const total=g.run.taken,count=Math.min(g.events.length,g.done?4:3);
+ const petals=Array.from({length:4},(_,i)=>'<i class="'+(i>=count?'bud':i===count-1&&g.locked?'bloom':'')+'">'+pixel('flower')+'</i>').join('');
+ $('#steps').innerHTML='<span>'+ico(icon)+title+'</span><span class="trail" aria-hidden="true">'+petals+'</span><span>'+total+'まい</span>';
+}
 function card(n,accent=0,dim=false,locked=false){
  let s=face(n),cols=[s.slice(0,5),s.slice(5,10),s.slice(10)];
  return '<button data-act="take:'+n+'" aria-label="'+s+'" class="fuda '+(dim?'dim':'')+'" '+(locked?'disabled':'')+'><span class="paper">'+cols.map((v,j)=>'<i class="'+(v.length>5?'six':'')+'">'+[...v].map((k,t)=>'<b class="'+(j*5+t<accent?'focus':'')+'">'+k+'</b>').join('')+'</i>').join('')+'</span></button>'
@@ -163,7 +172,52 @@ function plan(){
  }
  return [one,two];
 }
-function begin(mode='auto',pool=null,count=2,opposed=false){
+// A run spans many two-card lessons. Never advance while waiting for a tap.
+function quickLesson(pair=null,run={taken:0,pairs:0}){
+ // A replay of the last two should not cost the child the newly dealt pair.
+ if(!pair){
+  pair=run.waiting||KarutaPark.drawPair(player(),ids,swap,st.study?.cards);
+  run.waiting=null;
+ }
+ begin('lesson',pair,2,false,run);
+}
+function later(ms,fn){
+ const key=aKey,round=g;
+ clearTimeout(flowTimer);
+ flowTimer=setTimeout(()=>{
+  if(g===round&&g.direct&&key===aKey&&!dlg.open&&!document.hidden)fn();
+ },ms);
+}
+function advance(){
+ if(!g.locked)return;
+ g.step++;next();
+}
+function modelVoice(part='kami'){
+ g.modelPart=part;g.heard=false;
+ speak(g.n,part,null,()=>later(3000,advance),()=>{g.heard=true;later(300,advance)});
+}
+function afterCatch(){
+ later(g.done?2300:850,advance);
+}
+function pausePractice(){
+ if(!g.direct)return;
+ const {taken,pairs,last}=g.run;
+ const previous=last&&last.some(n=>!g.pool.includes(n));
+ const message=pairs>=4?'はなかんむりが できたよ！':'はなかんむりまで あと '+(4-pairs)+'こ！';
+ popup('pause','ひとやすみ','<p>'+(taken?taken+'まい とれたよ。<br>':'')+message+'</p>'+
+  '<div class="row">'+btn('close','つづける','main')+
+  (g.events.length?btn('again','この 2まいを もういちど'):'')+
+  (previous?btn('lastPair','まえの 2まいを もういちど'):'')+'</div>'+
+  '<div class="row">'+btn('grove:'+Math.floor(order.indexOf(g.n)/10),'うたの にわ','plain','flower')+btn('endRun','おしまい','plain')+'</div>');
+}
+function resumePractice(){
+ if(g.phase==='teach'){
+  if(g.heard)later(400,advance);else modelVoice(g.modelPart);
+ }else if(g.phase==='listen'){
+  if(g.locked)afterCatch();else readyToRead();
+ }
+}
+function begin(mode='auto',pool=null,count=2,opposed=false,run=null){
  if(mode==='auto')({pool,mode,count}=automatic());
  stop();if(dlg.open)dlg.close();
  let list=Array.from(new Set(pool));
@@ -171,17 +225,18 @@ function begin(mode='auto',pool=null,count=2,opposed=false){
  let b=mode==='lesson'||mode==='memory'?list.slice(0,2):swap(list).slice(0,count);
  const takeAll=mode==='match'||mode==='paper'||mode==='random';
  let seq=mode==='memory'?[...b,...b,...swap(b)]:mode==='lesson'?[...b,...swap(b)]:swap(b).slice(0,takeAll?b.length:Math.min(6,b.length));
- g={mode,source:[...pool],seq,board:swap(b),step:0,events:[],n:seq[0],again:[],removed:[],bloomed:[],pool:b,count:b.length};
+ g={mode,direct:!!run,run,source:[...pool],seq,board:swap(b),step:0,events:[],n:seq[0],again:[],removed:[],bloomed:[],pool:b,count:b.length};
  if(mode==='random'){
   g.opposed=opposed;
   if(pool.length===count)g.board=[...pool];
  }
- Garden.set(st.pet);soundIcon();window.scrollTo(0,0);next();
+ Garden.crown?.(run?.pairs||0);Garden.set(st.pet);soundIcon();window.scrollTo(0,0);next();
 }
 function next(){
  if(g.step===0){showScreen('game');modal=''}
  stop();Garden.mood(null);Object.assign(g,{help:false,wrong:false,repeat:false,ready:false,played:false,t0:0,locked:false,byText:false});
  if(g.step>=g.seq.length){
+  if(g.direct)return quickLesson(null,g.run);
   if(g.mode==='paper')return paperEnd();
   if(g.mode==='lesson'||g.mode==='recall'){
    const ask=[...g.pool].sort((a,b)=>score(a).meaning-score(b).meaning || (score(a).askDay??-1)-(score(b).askDay??-1));
@@ -201,7 +256,8 @@ function next(){
  let key=mark(n,g.board);
  say('「<span>'+key+'</span>」は '+(g.board.length>2?'どこ':'どっち')+'？',key.length>5?'つぎの ぎょうまで みてね':'ふだの みぎうえを みてね',key.length>2);
  frame('もじさがし',g.step,g.mode==='lesson'?2:g.seq.length,'eye');g.ready=true;board();
- act(btn('hint','ヒント','','bulb')+(g.mode==='lesson'?'':btn('finish','ここまで','plain')));
+ act(btn('hint','ヒント','','bulb')+(g.direct&&g.step===0?btn('fresh',g.run.waiting?'つぎの 2まい':'ひきなおす','plain'):'')+
+  (g.mode==='lesson'?'':btn('finish','ここまで','plain')));
  g.t0=performance.now();return
  }
  g.phase='listen';
@@ -218,7 +274,12 @@ function read(){
  g.ready=true;g.byText=g.byText||text;
  g.t0=performance.now()+(text?0:(p.bounds[0]-.022)*1000/st.speed);
  $$('.board .fuda').forEach(b=>b.disabled=false);
- if(text)say(p.upper.join(' '),st.sound?'こえが でないので もじで あそぼう':'この うたの ふだは どれ？',true);
+ if(g.direct)trail(text?'よんで とろう':'きいて とろう',text?'book':'volume');
+ if(text){
+  // Classical spelling can differ from the opening sound the child just learned.
+  const cue=g.direct&&!p.upper.join('').startsWith(p.key)?'よみはじめは「'+p.key+'」':'この うたの ふだは どれ？';
+  say(p.upper.join(' '),st.sound?'こえが でないので もじで あそぼう':cue,true);
+ }
  else say('どの ふだかな？','きこえたら とってね');
  act(btn('read',st.sound?'もういちど':'もういちど みる','',st.sound?'volume':'book')+btn('hint','ヒント','','bulb'))
  }
@@ -254,7 +315,11 @@ function log(){
   }else{s.err++;s.review=day}
  }
  if(phase==='meaning'){s.askDay=day;if(clean)s.meaning++}
- if(g.direct)st.study={cards:[...g.pool],day,complete:phase==='meaning'||g.step===g.seq.length-1};
+ if(g.direct){
+  g.run.taken++;
+  g.done=g.step===g.seq.length-1;
+  st.study={cards:[...g.pool],day,complete:g.done};
+ }
  st.scores[n]=s;
  let e={n,phase,clean,ms,day,size:activeSize,help:g.help,wrong:g.wrong,byText:g.byText,solo,speed:st.speed};
  st.log=[...st.log.slice(-399),e];g.events.push(e);grow(n,before);save();
@@ -265,6 +330,12 @@ function take(n,el){
  if(!g.ready||g.locked||!['look','listen'].includes(g.phase))return;
  if(!soundInputOpen()){g.repeat=true;say('ちょっと きいてみよう','こえが したら とってね',true);return}
  if(n!==g.n){g.wrong=true;hint();return}
+ // Schedule a second chance before saving, so the pair stays unfinished until then.
+ const practice=g.direct||g.mode==='memory'||g.mode==='retest';
+ if(g.phase==='listen'&&g.mode!=='match'&&(g.wrong||g.help||g.repeat)&&!g.again.includes(n)&&(practice||!g.byText)){
+  if(practice&&g.seq.at(-1)===n)g.seq.push(g.pool.find(m=>m!==n));
+  g.seq.push(n);g.again.push(n)
+ }
  g.locked=true;stop();if(st.sound)playTakeSound();log();Garden.bounce();el.classList.add('win');
  let was=g.phase;
  if(was==='look'&&g.mode==='lesson')return teach(n);
@@ -272,18 +343,30 @@ function take(n,el){
  if(was==='listen'){
  learn(n);Garden.mood(p);
  if(g.mode==='match')g.removed.push(n);
- if(g.mode!=='match'&&(g.wrong||g.help||g.repeat)&&!g.again.includes(n)&&(!g.byText||g.mode==='memory'||g.mode==='retest')){
-  if((g.mode==='memory'||g.mode==='retest')&&g.seq[g.seq.length-1]===n)g.seq.push(g.pool.find(m=>m!==n));
-  g.seq.push(n);g.again.push(n)
  }
+ if(g.direct){
+  if(g.done){
+   g.run.last=g.pool;
+   g.run.pairs++;Garden.crown?.(g.run.pairs);
+   const message=g.run.pairs===4?'はなかんむり！':g.run.pairs>4?'いろが かわった！':'はなが さいた！';
+   say(message,'「'+p.key+'」で「'+anchor(n)+'」');
+  }
+  if(g.done)trail('とれた！','flower');
+  else trail(g.byText?'よんで とろう':'きいて とろう',g.byText?'book':'volume');
+  act(g.done?btn('again','もういちど')+btn('fresh','つぎの 2まい','main'):btn('next','つぎへ','main'));
+  return afterCatch();
  }
  act((was==='listen'?btn('full','うたを きく','','volume'):'')+btn('next',g.step+1===g.seq.length&&!['lesson','recall'].includes(g.mode)?'できた！':'つぎへ','main'))
 }
 function teach(n){
  g.phase='teach';let p=poems[n];learn(n);Garden.mood(p);
  say('「<span>'+p.key+'</span>」で「<span>'+anchor(n)+'</span>」',pairLine(n,g.pool),p.key.length+anchor(n).length>4);
- frame(g.mode==='memory'?'おてほん':'うたを きこう',g.step,2,'book');
+ frame(g.mode==='memory'?'おてほん':g.direct&&!st.sound?'うたを よもう':'うたを きこう',g.step,2,'book');
  $('#field').innerHTML='<div class="note"><div class="single">'+card(n,anchor(n).length,false,true)+'</div><div class="sheet">'+waka(n)+'<div class="short">'+p.q[0]+'</div></div></div>';
+ if(g.direct){
+  act(btn('full','ぜんぶ きく','','volume')+btn('next','つぎへ','main'));
+  return modelVoice();
+ }
  act(btn('full','もういちど','','volume')+btn('next',g.step===0?'つぎの うた':g.mode==='memory'?'いっしょに とる':'とってみる','main'));speak(n)
 }
 function question(n){
@@ -342,7 +425,11 @@ function popup(key,title,html){
  dlg.innerHTML='<div class="bar"><h2 id="dialog-title">'+title+'</h2><button class="close" data-act="close" aria-label="とじる">×</button></div><div class="inner">'+html+'</div>';
  if(!dlg.open)dlg.showModal();dlg.scrollTop=0
 }
-function close(){stop();dlg.close();modal='';if(g.phase==='modes'&&g.choice==='random')updateChoice('random');if(g.phase==='listen'&&g.played&&!g.locked){g.ready=false;g.played=false;g.repeat=true;$$('.board .fuda').forEach(b=>b.disabled=true);say('もういちど きいてね','じゅんびが できたら おしてね',true);act(btn('read',st.sound?'よんで！':'もじで みる','sun','volume'))}}
+function close(){
+ stop();dlg.close();modal='';
+ if(g.direct)return resumePractice();
+ if(g.phase==='modes'&&g.choice==='random')updateChoice('random');
+ if(g.phase==='listen'&&g.played&&!g.locked){g.ready=false;g.played=false;g.repeat=true;$$('.board .fuda').forEach(b=>b.disabled=true);say('もういちど きいてね','じゅんびが できたら おしてね',true);act(btn('read',st.sound?'よんで！':'もじで みる','sun','volume'))}}
 const entry=(k,ic,t,l)=>'<button data-act="'+k+'" class="item">'+ico(ic)+'<b>'+t+'<small>'+l+'</small></b></button>';
 
 // The animal is the save slot. Opening the page never picks one for a child.
@@ -352,7 +439,7 @@ function showScreen(screen){
  $('#modeButton').dataset.act=screen==='modes'?'friend':'menu';
 }
 function resetView(){
- stop();stopTakeSound();
+ stop();stopTakeSound();Garden.crown?.(0);
  if(dlg.open)dlg.close();
  modal='';backPage='';find='';filter='all';sel=0;hideLow=false;useK=false;
  paperIds=[];returnPaper=false;gardenIndex=0;cfg={type:'listen',range:'suggest',count:2};
@@ -433,14 +520,14 @@ function chooseAnimal(id){
  Garden.set(id);soundIcon();
  $('.pet').setAttribute('aria-label',playerLabel(player())+' ・ どうぶつを かえる');
  if(st.sound){primeTakeSound();playStartSound()}
- begin('lesson',studyPair());
- g.direct=true;
+ quickLesson();
 }
 function howTo(){
  popup('how','あそびかた','<div class="steps-help">'+
  '<p>'+ico('heart')+'<b>すきな こを えらぼう</b><br>つぎも おなじ こを えらぶと、きろくが のこるよ。</p>'+
  '<p>'+ico('eye')+'<b>ふだの みぎうえを みよう</b><br>「き」は どっち？ みつけたら ふだを おしてね。</p>'+
  '<p>'+ico('volume')+'<b>おなじ 2まいを こえで とろう</b><br>「む」と きこえたら「きり」の ふだ。まよったら「ヒント」を おしてね。</p>'+
+ '<p>'+ico('flower')+'<b>おはなを あつめよう</b><br>こえで 2まい とると、はなが ひとつ。4つで はなかんむり！「ひとやすみ」で まえの 2まいに もどれるよ。</p>'+
  '<p>'+ico('game')+'<b>ほかの あそびは「モード」から</b><br>おてほんを ききたい ときは「うたを おぼえる」を えらぼう。</p></div>'+
  btn('close','わかった！','main'));
 }
@@ -522,7 +609,7 @@ function startSelected(){
   const review=st.sound&&pair.every(n=>score(n).listen>0)&&pair.some(n=>dueToday().includes(n));
   return startStudy(pair,review);
  }
- if(type==='quick')return begin('lesson',studyPair());
+ if(type==='quick')return quickLesson();
  if(type==='random')return startRandom();
  if(type==='similar')return begin('lesson',any(similarPairs));
  const pool=nextSet();begin(type,pool,pool.length);
@@ -545,7 +632,7 @@ function familyHelp(){
  popup('family','おうちの方へ','<h3>動物がひとり分の目印です</h3>'+
  '<p>同じ動物を選ぶと、練習した札と「うたのにわ」が続きます。動物の下の鉛筆から名前を付けたり、変更・削除したりできます。名前を消しても練習記録は残ります。この端末のブラウザだけに保存します。</p>'+
  (old.length?'<div class="tip"><b>前の記録が見つかりました</b><p>まだ練習していない動物に記録をコピーできます。</p>'+btn('imports','記録を引き継ぐ','main')+'</div>':'')+
- '<h3>まずは同じ2枚で</h3><p>動物を押すとすぐ2枚が並びます。文字を見つけ、歌を聞いたあと、声だけで同じ札を取ります。先にお手本を聞く練習は「モード」から「うたを おぼえる」を選んでください。</p>'+
+ '<h3>まずは同じ2枚で</h3><p>動物ごとに全100首を混ぜて2枚ずつ配ります。文字を探して上の句を聞き、声だけで同じ札を取ると次の2枚に進みます。一巡したらまた混ぜます。「ひとやすみ」で中断や同じ2枚の繰り返しができます。先にお手本を聞く練習は「モード」から「うたを おぼえる」を選んでください。</p>'+
  '<p>動物を選んだあとに「おうちの方」を開くと、練習の記録や読み上げの速さを確認できます。</p>'+btn('close','とじる','main'));
 }
 function imports(){
@@ -650,7 +737,14 @@ function parent(){
  '<div class="row">'+btn('challenge','おすすめの'+suggestBoard()+'枚で練習')+(st.picks.length>=2?btn('pickedLesson','選んだ歌を2枚ずつ覚える','main'):'')+btn('setup:listen','耳で取る練習')+'</div>'+
  '<details><summary>札と音声の仕様・資料</summary><p class="detail">取り札は縦書きで、濁点を外した表記です。決まり字は全100首が残っているときの音を基準にしています。読みや歌の表記は版によって異なります。44番と74番は元のまなびランドの読みを使っています。全首から選べる少数札の練習用で、対戦や空札はありません。</p><p class="detail">本文・朗読　まなびランド ／ <a href="https://github.com/fumiama/OguraHyakuninIsshu" target="_blank" rel="noopener">読み札画像と漢字表記</a> ／ <a href="https://akinotakai.net/about_karuta/kimariji/" target="_blank" rel="noopener">大津あきのた会の決まり字</a></p></details>')
 }
-function full(n,part='voice'){if(!st.sound){st.sound=true;save();soundIcon()}speak(n,part)}
+function full(n,part='voice'){
+ if(!st.sound){st.sound=true;save();soundIcon()}
+ if(g.direct&&!dlg.open&&g.phase==='teach')modelVoice(part);
+ else speak(n,part);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&g.direct&&!dlg.open)pausePractice();
+});
 document.addEventListener('click',e=>{
  const el=e.target.closest('button[data-act]');if(!el||el.disabled)return;
  let [a,b]=el.dataset.act.split(':'),n=Number(b);
@@ -704,11 +798,20 @@ document.addEventListener('click',e=>{
  st.sound=!st.sound;stop();if(!st.sound)stopTakeSound();else primeTakeSound();save();soundIcon();
  if(g.phase==='listen'&&g.played&&!g.locked){g.repeat=true;read()}
  else if(g.phase==='listen'&&!g.locked)readyToRead()
+ else if(g.direct)resumePractice();
  else if(st.sound&&g.phase==='teach')speak(g.n);
  else if(st.sound&&g.phase==='guide'&&!g.locked)speak(g.n,'kami');
  toast(st.sound?'おとを だすよ':'おとを けしたよ');break;
  case 'take':take(n,el);break;
- case 'next':if(g.locked){g.step++;next()}break;
+ case 'next':advance();break;
+ case 'pause':pausePractice();break;
+ case 'lastPair':
+  if(g.direct&&modal==='pause'&&g.run.last){
+   g.run.waiting=g.pool;
+   quickLesson(g.run.last,g.run);
+  }
+  break;
+ case 'endRun':startPage();break;
  case 'answer':answer(n,el);break;
  case 'full':full(g.n);break;
  case 'hint':hint();break;
@@ -720,10 +823,11 @@ document.addEventListener('click',e=>{
  case 'randomGo':if(st.sound)playStartSound();startRandom();break;
  case 'randomSame':begin('random',g.board,g.count,g.opposed);break;
  case 'again':
-  if(g.mode==='random')begin('random',ids,g.count,g.opposed);
+  if(g.direct)quickLesson(g.pool,g.run);
+  else if(g.mode==='random')begin('random',ids,g.count,g.opposed);
   else begin(g.mode,g.mode==='lesson'?g.pool:g.board,g.count);
   break;
- case 'fresh':startStudy(studyPair(g.pool||[]));break;
+ case 'fresh':if(g.direct)quickLesson(null,g.run);else startStudy(studyPair(g.pool||[]));break;
  case 'rest':
  stop();Garden.mood(poems[81]);say('また あそぼうね','おやすみなさい');frame('おしまい',0,0,'heart');$('#field').innerHTML='<div class="sheet summary"><h2>きょうは ここまで</h2><p class="short">'+praise(g.events)+'</p></div>';act(btn('modes','また あそぶ','main'));break;
  case 'pickedLesson':if(st.sound)playStartSound();startStudy(swap(st.picks).slice(0,2));break;

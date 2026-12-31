@@ -138,8 +138,17 @@ for (const invalid of [
   assert.equal(api.read(rabbit).study,null);
 }
 
+const all=Array.from({length:100},(_,i)=>i+1);
+const draw=app=>data(app.drawPair(rabbit,all,nums=>nums,[1,2]));
+const drawKey='karuta-biyori:draw-v1:usagi';
+for(const broken of [{deck:all,at:1},{deck:all,at:102},{deck:all.map(()=>1),at:0},{deck:[],at:0}]){
+  put(drawKey,broken);
+  assert.deepEqual(draw(create()),[3,4]);
+}
 const blocked=create();
 denyRead=denyWrite=true;
+assert.deepEqual(draw(blocked),[3,4]);
+assert.deepEqual(draw(blocked),[1,2]);
 assert(!blocked.available());
 assert(!blocked.canImport(rabbit));
 assert.equal(blocked.sources().length,0);
@@ -153,6 +162,8 @@ denyRead=false;
 assert(!blocked.canImport(rabbit));
 assert.deepEqual(data(blocked.read(rabbit).study),lesson);
 denyWrite=false;
+assert.deepEqual(draw(blocked),[5,6]);
+assert.deepEqual(draw(create()),[7,8]);
 blocked.write(rabbit,blocked.read(rabbit));
 blocked.write(cat,blocked.read(cat));
 assert(blocked.available());

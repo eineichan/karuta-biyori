@@ -381,3 +381,19 @@ dialog .mode-actions .start-button{font-size:21px;min-height:54px}
  [data-screen="game"] .note .single{width:min(14svh,94px)}
  [data-screen="game"] .short{font-size:15px}
 }
+
+/* Each tap adds a flower. Keep the cards and the pause control within reach. */
+.session .trail{gap:4px}
+.trail .bud{opacity:.28;filter:grayscale(1)}
+.trail .bloom{animation:flower-pop .46s ease-out}
+@keyframes flower-pop{
+ 0%{transform:scale(.5)}
+ 45%{transform:translateY(-.25em) scale(1.35)}
+}
+@media(max-width:520px){
+ .session:has(.trail){letter-spacing:0;gap:9px;font-size:clamp(13px,3.95vw,16px)}
+ .session .trail{gap:2px}
+ #actions:has([data-act="pause"]){gap:clamp(5px,1.8vw,9px)}
+ #actions:has([data-act="pause"]) .btn{letter-spacing:0;font-size:clamp(14px,4vw,16px);padding-inline:2.2vw;gap:.25em}
+ #actions:has([data-act="pause"]) .plain{padding-inline:2px}
+}

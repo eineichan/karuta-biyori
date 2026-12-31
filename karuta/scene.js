@@ -78,7 +78,29 @@ function draw(){
  for(let i=0;i<w/7;i++)r(rand(w),76+rand(5),rand(7)+1,1,rand(2)?'#c67e49':'#eea963');
  r(0,81,w,1,'#ffe0a0');r(0,82,w,1,'#84472e');r(0,85,w,1,'#673e2d');
 }
-function companion(t){
+// The original red hairpin anchors a garland across the forehead.
+const flowers=[[29,18],[24,15],[18,18],[12,22]];
+const petals=[['#b15d28','#ffcf55'],['#ae4859','#ff98a0'],['#48669a','#8ddbdc'],['#854f85','#e6beef']];
+let pairs=0;
+function crown(completedPairs){
+ pairs=Number.isSafeInteger(completedPairs)&&completedPairs>0?completedPairs:0;
+ tick();
+}
+function garland(){
+ const count=Math.min(pairs,flowers.length),shift=pairs-count;
+ for(let i=0;i<count;i++){
+  const [x,y]=flowers[i],[a,b]=flowers[i-1]||[35,17];
+  line(x,y+1,a,b+1,2,'#41684b');
+  r(x-4,y,3,2,'#41684b');r(x-4,y,2,1,'#86bc65');
+ }
+ for(let i=0;i<count;i++){
+  const [x,y]=flowers[i],[edge,fill]=petals[(i+shift)%petals.length];
+  r(x-1,y-3,2,6,edge);r(x-3,y-1,6,2,edge);r(x-2,y-2,4,4,edge);
+  r(x-1,y-3,2,5,fill);r(x-3,y-1,5,2,fill);
+  r(x-1,y-1,2,2,'#f29235');r(x-1,y-1,1,1,'#fffbed');
+ }
+}
+function companion(t,portrait=false){
  let up=!reduce.matches&&happy>t,head=mouse||up,blink=(t%4.4<.14&&!up),y=up?Math.round(2+Math.abs(Math.sin(t*10))*4):0;
  c=char;c.clearRect(0,0,48,52);let f=kind==='neko'?'#ffd698':kind==='kuma'?'#bf835c':'#fff7de',d=kind==='kuma'?'#995738':kind==='neko'?'#e69c52':'#e6c79e',o='#493534';
  oval(24,48,18,2,'#613b2e57');
@@ -110,6 +132,7 @@ function companion(t){
  }
  r(23,28,3,2,o);r(24,30,1,1,o);r(22,31,2,1,o);r(25,31,2,1,o);
  if(up){r(23,32,3,1,o);r(24,32,1,1,'#fc867a')}
+ if(pairs&&!portrait)garland();
  for(let [x,y] of [[33,16],[38,14],[38,19],[34,20]]){oval(x,y,2,2,'#aa382d');r(x-1,y-1,3,3,'#ed5737')}r(35,16,3,3,'#ffcb45');
  c.restore();
 }
@@ -136,9 +159,9 @@ setInterval(()=>{if(!document.hidden&&!reduce.matches)tick()},110);
 hero.onpointerenter=()=>mouse=true;hero.onpointerleave=()=>mouse=false;
 function portrait(canvas,animal){
  const was=kind;kind=animal;
- companion(901);
+ companion(901,true);
  canvas.getContext('2d').drawImage(hero,0,0);
  kind=was;tick();
 }
-return {mood,bounce,portrait,set(v){kind=v;tick()}};
+return {mood,bounce,crown,portrait,set(v){if(kind!==v)pairs=0;kind=v;tick()}};
 })();

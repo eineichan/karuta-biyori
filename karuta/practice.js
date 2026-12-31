@@ -47,7 +47,14 @@ function readyToRead(){
  let firstTurn=g.step===offset;
  let label=g.mode==='random'?'ランダム':g.mode==='recall'||g.mode==='retest'?'おさらい':g.mode==='match'?'とりきり かるた':'きいて とろう';
  let index=g.step-offset,total=g.seq.length-offset;
- frame(label,index,total,'volume');
+ if(g.direct&&!st.sound)frame('よんで とろう',index,total,'book');
+ else frame(label,index,total,'volume');
+ if(g.direct){
+  say(firstTurn?'ばしょを おぼえよう':'つぎの ふだだよ',st.sound?'もうすぐ よむよ':'うたの はじめが でるよ',true);
+  board();act(btn('read',st.sound?'すぐ よむ':'すぐ みる','sun',st.sound?'volume':'book'));
+  later(firstTurn?1350:500,read);
+  return;
+ }
  say(firstTurn?(g.mode==='memory'?'ばしょが かわったよ':g.mode==='recall'||g.mode==='retest'?'まえの ふだ、わかるかな？':'ばしょを おぼえよう'):'つぎの ふだだよ',
   firstTurn&&g.opposed?'むこうは さかさまの ふだだよ':firstTurn?(g.mode==='memory'?'おぼえたら したの ボタンを おしてね':'じゅんびが できたら おしてね'):g.mode==='match'?'のこった ふだを みてね':'ならんだ ふだを みてね',true);
  board();
@@ -180,6 +187,7 @@ function showGarden(counts){
 function studyPair(skip=[]){
  const previous=st.study;
  if(!skip.length&&previous&&(!previous.complete||previous.day===tickDay()))return [...previous.cards];
+ if(!skip.length&&!previous&&g.direct&&!st.picks.length&&!dueToday().length)return [...g.pool];
  const pool=[...new Set([...dueToday(),...st.picks.filter(n=>!score(n).listen),
    ...order.filter(n=>score(n).err>0),...order.filter(n=>!score(n).listen&&!score(n).seen),
    ...order.filter(n=>!score(n).listen),...order.slice().sort((a,b)=>(score(a).last||0)-(score(b).last||0))])].filter(n=>!skip.includes(n));

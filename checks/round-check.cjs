@@ -12,7 +12,6 @@ function widget() {
   getBoundingClientRect:()=>({top:240}),showModal(){this.open=true},close(){this.open=false}
  };
 }
-const listeners={},els=new Map(),get=s=>{if(!els.has(s))els.set(s,widget());return els.get(s)};
 // Previous named results remain available for opt-in import only.
 const oldStore={
  'wakuwaku-park:current':'x1',
@@ -21,15 +20,23 @@ const oldStore={
  'hyakunin-isshu-v2:guest':JSON.stringify({scores:{10:{listen:1,days:[1]}}})
 };
 const writes=[];
-const ctx=vm.createContext({
- document:{body:get('body'),documentElement:get('html'),querySelector:get,querySelectorAll:()=>[],createElement:widget,addEventListener:(key,fn)=>listeners[key]=fn},
- window:{scrollTo:noop,scrollY:0},localStorage:{store:{...oldStore},getItem(k){return this.store[k]??null},setItem(k,v){writes.push(k);this.store[k]=String(v)},removeItem(k){writes.push(k);delete this.store[k]}},addEventListener:noop,
- performance:{now:()=>++ctx.t*1000},t:0,innerHeight:920,innerWidth:980,setTimeout:noop,clearTimeout:noop,
- console,Audio:widget,Garden:{set:noop,mood:noop,bounce:noop,portrait:noop},Orchard:{paint:noop},assert,
- press(act,button=widget()){button.dataset.act=act;listeners.click({target:{closest:()=>button}})}
-});
+const scripts=['poems','practice','park','play'].map(file=>new vm.Script(fs.readFileSync('karuta/'+file+'.js','utf8'),{filename:file+'.js'}));
+function createApp(store,seed){
+ const listeners={},els=new Map(),get=s=>{if(!els.has(s))els.set(s,widget());return els.get(s)};
+ const ctx=vm.createContext({
+  document:{body:get('body'),documentElement:get('html'),querySelector:get,querySelectorAll:()=>[],createElement:widget,addEventListener:(key,fn)=>listeners[key]=fn},
+  window:{scrollTo:noop,scrollY:0},localStorage:{store,getItem(k){return this.store[k]??null},setItem(k,v){writes.push(k);this.store[k]=String(v)},removeItem(k){writes.push(k);delete this.store[k]}},addEventListener:noop,
+  performance:{now:()=>++ctx.t*1000},t:0,innerHeight:920,innerWidth:980,setTimeout:noop,clearTimeout:noop,
+  console,Audio:widget,Garden:{set:noop,mood:noop,bounce:noop,portrait:noop},Orchard:{paint:noop},assert,
+  press(act,button=widget()){button.dataset.act=act;listeners.click({target:{closest:()=>button}})}
+ });
+ ctx.random=()=> (seed=seed*16807%2147483647)/2147483647;
+ vm.runInContext('Math.random=random',ctx);
+ scripts.forEach(script=>script.runInContext(ctx));
+ return ctx;
+}
+const ctx=createApp({...oldStore},23);
 vm.runInContext(fs.readFileSync('hyakunin-audio.js','utf8'),ctx);
-for(const file of ['poems','practice','park','play'])vm.runInContext(fs.readFileSync('karuta/'+file+'.js','utf8'),ctx);
 vm.runInContext(`
 (()=>{
 for(const n of ids){
@@ -52,16 +59,21 @@ function pickAnimal(id) {
   press('friend');
   assert(dlg.open&&dlg.innerHTML.includes('data-act="pet:'+id+'"'));
  }
- const saved=JSON.stringify(localStorage.store);
+ const drawKey='karuta-biyori:draw-v1:'+id;
+ const saved={...localStorage.store};
  press('pet:'+id);
  assert(!dlg.open);
  assert.equal(player().id,id);assert.equal(st.pet,id);
  assert.equal(g.phase,'look');assert.equal(g.mode,'lesson');
+ assert(g.direct&&modeControl('hint')&&modeControl('fresh'));
  assert(g.ready&&!g.locked);assert.equal(new Set(g.board).size,2);
  assert.equal($('#modeButton').dataset.act,'menu');
  assert(!modeControl('start'));
  for(const n of g.board)assert(modeControl('take:'+n));
- assert.equal(JSON.stringify(localStorage.store),saved,'Showing the first cards must not change scores');
+ const current={...localStorage.store};
+ assert.notEqual(current[drawKey],saved[drawKey],'The selected animal should advance its own draw pile');
+ delete saved[drawKey];delete current[drawKey];
+ assert.deepEqual(current,saved,'Showing the first cards must not change scores or other animals');
 }
 function modeControl(action){
  return ['#field','#actions'].some(sel=>$(sel).innerHTML.includes('data-act="'+action+'"'));
@@ -161,7 +173,11 @@ assert.equal(known().length,0);assert.deepEqual(st.picks,[]);
 press('sound');assert.equal(st.sound,false);
 pickAnimal('usagi');
 assert(st.sound);assert.equal(known().length,2);
-assert.deepEqual(g.board.slice().sort(),nextPair.sort(),'Resume the unfinished pair');
+assert(g.board.every(n=>!opening.includes(n)),'A new visit must advance the draw pile');
+assert.deepEqual(st.study.cards.slice().sort(),nextPair.slice().sort(),'Keep the unfinished lesson until a new card is taken');
+press('menu');press('mode:study');press('start');
+assert.equal(g.mode,'memory');
+assert.deepEqual(g.board.slice().sort(),nextPair.slice().sort(),'Resume the unfinished pair through the study menu');
 pickAnimal('neko');assert.equal(st.sound,false);
 pickAnimal('kuma');assert(st.sound);assert.equal(known().length,0);
 console.log('Passed instant two-card starts, animal swaps, guided repetition, blind retest and isolated progress.');
@@ -169,6 +185,8 @@ console.log('Passed instant two-card starts, animal swaps, guided repetition, bl
 press('modes');
 selectMode('quick');press('start');
 assert.equal(g.mode,'lesson');assert.equal(g.phase,'look');
+assert(modeControl('hint'));press('hint');assert(g.help);
+throughLesson(true);
 press('modes');
 selectMode('similar');press('start');
 assert.equal(g.mode,'lesson');assert(similarPairs.some(pair=>pair.every(n=>g.board.includes(n))));
@@ -179,19 +197,50 @@ for(const mode of ['look','position','listen','match']) {
 }
 console.log('Passed mode selection, default and explicit starts.');
 
-function throughLesson(){
+function throughLesson(direct=false){
+ assert.equal(!!g.direct,direct);
  for(let i=0;i<2;i++){
    assert.equal(g.phase,'look');press('take:'+g.n);
-   assert.equal(g.phase,'teach');press('next');
+   assert.equal(g.phase,'teach');assert(modeControl('next'));press('next');
  }
- while(g.phase==='listen'){
-   press('read');assert(g.ready);press('take:'+g.n);assert(g.locked);
-   press('next');
+ const heard=[];
+ for(let i=0;i<2;i++){
+   assert.equal(g.phase,'listen');
+   if(!g.played)press('read');
+   assert(g.ready);heard.push(g.n);press('take:'+g.n);assert(g.locked);
+   if(direct&&i===1)break;
+   assert(modeControl('next'));press('next');
+ }
+ assert.deepEqual(heard.sort(),g.pool.slice().sort());
+ if(direct){
+   assert(!['meaning','summary'].includes(g.phase));
+   assert(!modeControl('next'));
+   for(const action of ['again','fresh','pause'])assert(modeControl(action),'Missing '+action);
+   assert.equal(st.study.complete,true);
+   return;
  }
  assert.equal(g.phase,'meaning');
  press('answer:2');assert(g.locked);press('finish');
  assert.equal(g.phase,'summary');
 }
+pickAnimal('kuma');
+const skipped=g.board.slice(),untouched=JSON.stringify(st);
+assert(modeControl('fresh'));press('fresh');
+assert(g.board.every(n=>!skipped.includes(n)),'Redrawing immediately skips both opening cards');
+assert.equal(JSON.stringify(st),untouched,'A redraw alone cannot change progress');
+const firstDraw=g.board.slice().sort(),drawKey='karuta-biyori:draw-v1:kuma';
+const afterDraw=localStorage.getItem(drawKey);
+throughLesson(true);
+assert(modeControl('again'));press('again');
+assert.equal(g.phase,'look');assert.deepEqual(g.board.slice().sort(),firstDraw);
+throughLesson(true);
+assert.equal(localStorage.getItem(drawKey),afterDraw,'An explicit repeat should not draw more cards');
+assert(modeControl('fresh'));press('fresh');
+assert.equal(g.phase,'look');assert.equal(g.mode,'lesson');assert(g.direct);
+assert(g.board.every(n=>!firstDraw.includes(n)),'Next should show a different pair');
+assert.notEqual(localStorage.getItem(drawKey),afterDraw);
+console.log('Passed manual progression, repeats and new draws in continuous practice.');
+st=fresh();
 begin('lesson',first,2);
 for(let i=0;i<50;i++){throughLesson();if(i<49)begin()}
 assert.equal(known().length,100);
@@ -304,4 +353,33 @@ assert(writes.length>0);
 assert(!writes.some(key=>/^(wakuwaku-park|hyakunin-isshu-v2):/.test(key)),'Never write shared records');
 for(const [key,value] of Object.entries(oldStore))assert.equal(ctx.localStorage.getItem(key),value);
 console.log('Passed full lessons across all poems, scene choices, silent play, correct-answer transitions and paper reader.');
+
+// Simulate a real reload by sharing just the browser store across fresh JS contexts.
+const store={},deals={usagi:[],neko:[]};
+// Seeds 17 and 82 would have card 14 on both sides of the boundary without the guard.
+const reloadSeeds={0:17,11:28,49:66,50:82};
+let game;
+for(let turn=0;turn<=50;turn++){
+ if(reloadSeeds[turn])game=createApp(store,reloadSeeds[turn]);
+ for(const id of Object.keys(deals)){
+  game.press('pet:'+id);
+  const pair=Array.from(vm.runInContext('g.board',game));
+  assert.equal(new Set(pair).size,2);
+  const pile=deals[id];
+  if(turn===50){
+   assert.deepEqual(new Set(pile),new Set(Array.from({length:100},(_,i)=>i+1)));
+   assert(pair.every(n=>!pile.slice(-2).includes(n)),'Avoid both previous cards at a cycle boundary');
+  }
+  pile.push(...pair);
+  game.press('friend');
+ }
+}
+assert.deepEqual(Object.keys(store).sort(),['karuta-biyori:draw-v1:neko','karuta-biyori:draw-v1:usagi']);
+const starts=new Set([7,11,19,43].map(seed=>{
+ const fresh=createApp({},seed);
+ fresh.press('pet:usagi');
+ return Array.from(vm.runInContext('g.board',fresh)).sort().join(',');
+}));
+assert(starts.size>1,'The first pair itself must vary, not just its left/right order');
+console.log('Passed shuffled openings, two independent 100-card cycles, reloads and cycle boundaries.');
 
